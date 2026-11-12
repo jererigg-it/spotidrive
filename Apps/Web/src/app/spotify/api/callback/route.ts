@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { clientID, redirectLink, clientSecret } from "@/../secret/details";
+import { registerCook } from "@/app/spotify/util/cook";
+import { curDate } from "@/app/spotify/util/currDate";
 
 export async function GET(request: NextRequest) {
-  const today = new Date();
-  today.setMonth(today.getMonth() + 6);
-  const expire = new Date(today);
+  const expire = curDate(6);
   const Rcode = request.nextUrl.searchParams.get("code");
   const Rstate = request.nextUrl.searchParams.get("state");
 
@@ -28,21 +28,20 @@ export async function GET(request: NextRequest) {
 
     const reply = await data.json();
     const finalRep = NextResponse.json(reply, { status: 200 });
-    finalRep.cookies.set("access", reply.access_token, {
-      maxAge: reply.expires_in,
-      httpOnly: true,
-      path: "/",
-      sameSite: "lax",
-    });
-    finalRep.cookies.set("refresh", reply.refresh_token, {
-      expires: expire,
-      httpOnly: true,
-      path: "/",
-      sameSite: "lax",
-    });
+
+    await registerCook(
+      "access",
+      reply.access_token,
+      undefined,
+      reply.expires_in,
+    );
+    await registerCook("refresh", reply.refresh_token, expire, undefined);
 
     return finalRep;
   }
 
-  return NextResponse.json({ error: "IDKMAN" }, { status: 400 });
+  return NextResponse.json(
+    { error: "¯\\_(ツ)_/¯, you might be cooked" },
+    { status: 400 },
+  );
 }
