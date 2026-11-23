@@ -1,0 +1,140 @@
+// Thin fetch wrapper for the Spotidrive backend (Apps/Web).
+// Every call resolves to an ApiResult instead of throwing, so the test screens
+// can show the raw status, timing and body for whatever came back.
+
+export type ApiResult<T = unknown> = {
+  ok: boolean;
+  status: number; // 0 = network error / timeout (no HTTP response)
+  ms: number;
+  body: T | string | null;
+  error?: string;
+};
+
+const TIMEOUT_MS = 15_000;
+
+export async function request<T = unknown>(
+  baseUrl: string,
+  path: string,
+  init: RequestInit = {},
+): Promise<ApiResult<T>> {
+  const started = Date.now();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  try {
+    const res = await fetch(joinUrl(baseUrl, path), {
+      ...init,
+      headers: { Accept: "application/json", ...(init.headers ?? {}) },
+      signal: controller.signal,
+    });
+    const text = await res.text();
+    let body: T | string | null = null;
+    if (text) {
+      try {
+        body = JSON.parse(text) as T;
+      } catch {
+        body = text;
+      }
+    }
+    return { ok: res.ok, status: res.status, ms: Date.now() - started, body };
+  } catch (e) {
+    const aborted = e instanceof Error && e.name === "AbortError";
+    return {
+      ok: false,
+      status: 0,
+      ms: Date.now() - started,
+      body: null,
+      error: aborted ? `Timed out after ${TIMEOUT_MS / 1000}s` : String(e),
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function joinUrl(base: string, path: string) {
+  return base.replace(/\/+$/, "") + "/" + path.replace(/^\/+/, "");
+}
+
+// ---- Google (Navigation Connect) ----------------------------------------
+
+export type CreateTripResponse = {
+  tripId: string;
+  launchUrl: string;
+  tokenExpiresAt: string | null;
+};
+
+export type EtaSnapshot = {
+  observedAt: string;
+  remainingSeconds: number;
+  etaAt: string;
+  [key: string]: unknown;
+};
+
+export type TripView = {
+  tripId: string;
+  createdAt: string;
+  destination: { destination?: string; placeId?: string };
+  state: string;
+  baseline: EtaSnapshot | null;
+  latest: EtaSnapshot | null;
+  history: EtaSnapshot[];
+};
+
+export type Budget = {
+  tripId: string;
+  state: string;
+  remainingSeconds?: number;
+  reportedRemainingSeconds?: number;
+  observedAt?: string;
+  etaAt?: string;
+  baselineSeconds?: number | null;
+  error?: string;
+};
+
+export const google = {
+  createTrip: (base: string, destination: string) =>
+    request<CreateTripResponse>(base, "/google/api/trip", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ destination }),
+    }),
+  getTrip: (base: string, id = "latest") =>
+    request<TripView>(base, `/google/api/trip/${encodeURIComponent(id)}`),
+  getBudget: (base: string, id = "latest") =>
+    request<Budget>(base, `/google/api/trip/${encodeURIComponent(id)}/budget`),
+};
+
+// ---- Spotify --------------------------------------------------------------
+
+export type SearchHit = {
+  name: string;
+  uri: string;
+  album: string;
+  img?: string;
+  artist: string;
+};
+
+export const spotify = {
+  playing: (base: string) => request(base, "/spotify/api/playing"),
+  search: (base: string, track: string, artist: string) =>
+    request<SearchHit[]>(
+      base,
+      "/spotify/api/search?" + new URLSearchParams({ track, artist }).toString(),
+    ),
+  queue: (base: string, uri: string) =>
+    request(base, "/spotify/api/queue?" + new URLSearchParams({ track: uri }).toString()),
+};
+
+/** Hide the trip bearer token if a launch URL is ever shown on screen. */
+export function redactToken(url: string) {
+  return url.replace(/(action_token=)[^&]+/, "$1…redacted…");
+}
+
+export function formatSeconds(s: number | undefined | null) {
+  if (s == null) return "–";
+  const sign = s < 0 ? "-" : "";
+  const abs = Math.abs(Math.round(s));
+  const h = Math.floor(abs / 3600);
+  const m = Math.floor((abs % 3600) / 60);
+  const sec = abs % 60;
+  return h > 0 ? `${sign}${h}h ${m}m` : `${sign}${m}m ${sec}s`;
+}

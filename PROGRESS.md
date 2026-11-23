@@ -67,6 +67,42 @@ So the app must be registered/verified in the Cloud Console before **any** trip 
 - **Ordering decision (Jerry, 23 Nov): the Expo Start screen comes last, after both the Google and Spotify backends are complete.** The Spotify backend is Jerry's own work (hints/reviews only).
 - Correction: session 1's work **is committed**, in `2d84d3ae` and `85f66c85` ("handoff before claude"). `HANDOFF_GOOGLE.md` §4/§5 are stale, so treat this file as the current state.
 
+## Session 3 (23 Nov): Android shell + backend test UI
+- Jerry asked for the app shell now (this overrides the earlier "Start screen last" ordering, for a test UI only).
+- Installed (approved): `expo-router`, `react-native-safe-area-context`, `react-native-screens`, `expo-linking`, `expo-constants`, `expo-dev-client`, `expo-intent-launcher`.
+- `package.json`: `main` is now `expo-router/entry`, and there's a new `typecheck` script. `app.json`: `scheme: "spotidrive"`, plus the `expo-router` and `expo-status-bar` plugins. `tsconfig.json`: `@/*` → `src/*`.
+- Removed the scaffold `App.tsx` and `index.ts` (`git rm`).
+- **New files:**
+  - `src/app/_layout.tsx`, `src/app/(tabs)/_layout.tsx`
+  - `src/app/(tabs)/index.tsx` (Drive: create trip → open Maps → poll trip + budget)
+  - `src/app/(tabs)/spotify.tsx` (playing / search / queue)
+  - `src/app/(tabs)/settings.tsx` (base URL + connection check)
+  - `src/lib/api.ts`, `src/lib/maps.ts`, `src/lib/settings.tsx`, `src/components/ui.tsx`
+  - `.env.example` (`EXPO_PUBLIC_API_URL`)
+- **IntentLauncher limitation (read from its Kotlin source):** `packageName` is only used together with `className`, so we can't `setPackage("com.google.android.apps.maps")`. `maps.ts` sends `ACTION_VIEW` + `EXTRA_REFERRER_NAME` only. If Google rejects it, write a local Kotlin module.
+- **Spotify from the phone won't authenticate:** tokens live in httpOnly cookies set by the callback on `127.0.0.1` in the PC browser. Expect 400 from the phone. This is Jerry's area; hint only.
+- Verified: `tsc --noEmit` clean, `expo export --platform android` bundles, `expo-doctor` 20/20. Lint not run (`expo lint` would install ESLint config; ask first).
+- **Native build works (23 Nov).** It's installed on Jerry's Galaxy A52s (`R5CR81ZXDSK`) and the Drive tab renders from Metro. The APK is signed with the personal keystore (SHA-1 `09:0E:FA:…:AB:AF`, confirmed by apksigner).
+- **Windows path-length fix:** new plugin `Apps/Android/plugins/withShortCxxDir.js` (in `app.json`). It hooks into `settings.gradle` with `gradle.beforeProject`:
+  - Moves every module's CMake staging dir to `%USERPROFILE%\.cxx\spotidrive\<module>`.
+  - Pins **SDK CMake 4.1.2** (ninja 1.12.1, long-path aware).
+  - Why: with CMake 3.22.1 (ninja 1.10.2), worklets failed at a 260-char directory, and gesture-handler object paths are over 260 chars on their own. Windows `LongPathsEnabled` was already 1.
+  - Jerry installed CMake 4.1.2 via Android Studio.
+  - Dead ends: `subst X:` (Node realpaths back to `C:` → "different roots" codegen error); setting it from root `build.gradle` ("too late to set buildStagingDirectory").
+- Build commands (Git Bash). Set `JAVA_HOME` to Android Studio `jbr` and `ANDROID_HOME`, then:
+  - `npx expo prebuild --clean --platform android`
+  - `cd android && ./gradlew.bat :app:assembleDebug -PreactNativeArchitectures=arm64-v8a`
+  - `adb install -r app/build/outputs/apk/debug/app-debug.apk`
+  - `adb reverse tcp:8081 tcp:8081`
+  - `npx expo start --dev-client --localhost`
+  - (`npx expo run:android --device` should work too, now that the plugin is in place.)
+- `Apps/Android/.env.local` (new, gitignored): `EXPO_PUBLIC_API_URL=http://10.0.0.117:3000` (PC Wi-Fi IP).
+- **Phone ↔ PC works (23 Nov).** Backend: `npx next dev -H 0.0.0.0 -p 3000` in Apps/Web. The phone's Drive tab got `404 "No trips yet"` from `trip/latest` and `trip/latest/budget` (~215 ms).
+  - No new firewall rule was needed. Windows already has two inbound Allow rules for `C:\program files\nodejs\node.exe`, on the **Public** profile, all ports (probably from an earlier "allow access" prompt).
+  - The Wi-Fi network is categorised as Public.
+  - Hardening option, Jerry's call: make home Wi-Fi Private and narrow the Node rule to Private + LocalSubnet. As things stand, any Node server on any port is reachable on public Wi-Fi.
+- Next: create a trip from the phone. It should return 403 "not registered" until NavConnect verification is approved. After approval, run the PoC drive.
+
 ## Decisions (confirmed by Jerry, 23 Nov)
 - Android package: **`com.jererigg.spotidrive`**
 - Expo app: new, scaffolded in `Apps/Android`

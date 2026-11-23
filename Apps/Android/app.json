@@ -22,6 +22,12 @@
     "web": {
       "favicon": "./assets/favicon.png"
     },
-    "plugins": ["./plugins/withDebugKeystore"]
+    "plugins": [
+      "./plugins/withDebugKeystore",
+      "./plugins/withShortCxxDir",
+      "expo-router",
+      "expo-status-bar"
+    ],
+    "scheme": "spotidrive"
   }
 }
