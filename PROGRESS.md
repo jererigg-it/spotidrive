@@ -83,8 +83,8 @@ So the app must be registered/verified in the Cloud Console before **any** trip 
 - **Secret clean-up:**
   - `Apps/Web/secret/details.ts` now reads `SPOTIFY_CLIENT_ID` / `SPOTIFY_CLIENT_SECRET` / `SPOTIFY_REDIRECT_URI` from env. Its exports are unchanged, so the Spotify code was untouched.
   - The file was removed from the index with `git rm --cached` (staged, **not committed**). Values live in `Apps/Web/.env.local`; the template is `Apps/Web/.env.example`.
-  - No history rewrite. **Jerry should rotate the Spotify client secret**: it's still in old commits on master/main/dev-main.
-  - Possible bug flagged to Jerry, not fixed (his code): the redirect URI path is `/api/callback`, but the route lives at `/spotify/api/callback`.
+  - No history rewrite. The old secret is still in old commits, but **Jerry rotated the Spotify client secret on 23 Nov**, so that value is dead. The new one is only in `.env.local`.
+  - Redirect URI fixed 23 Nov: dashboard, `.env.local` and `.env.example` all use `http://127.0.0.1:3000/spotify/api/callback`. Jerry confirmed login reaches the callback route.
 - **Backend** (`Apps/Web/src/app/google/`), polling via GetTrip (no Pub/Sub):
   - `POST /google/api/trip` takes `{destination}` or `{placeId}` (exactly one). It calls CreateTrip with `androidAppId` and the default config (Pro SKU; no high-frequency/route reporting flags). Returns `201 {tripId, launchUrl, tokenExpiresAt}`.
   - `GET /google/api/trip/{id|latest}` calls GetTrip and appends a snapshot if Google reported something new (deduped on `updateTime`). Returns `{baseline, latest, history, state}`. The token/launchUrl is never returned here. Terminal states (ARRIVED/FAILED/CLIENT_ERROR) are served from the store without calling Google.
