@@ -43,3 +43,8 @@ next-env.d.ts
 TokenInfo
 secret/details.ts
 TokenInfo.txt
+!.env.example
+
+# local trip store (Navigation Connect ETA history)
+Apps/Web/data/
+Apps/Web/secret/details.ts
