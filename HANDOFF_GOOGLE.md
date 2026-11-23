@@ -1,6 +1,6 @@
 # Handoff: Spotidrive — Google Navigation Connect integration
 
-_Prepared 23 November 2026 for Claude Code. Repo: `C:\Coding\SANDBOX\spotidrive` (remote `github.com/M3LTY0/spotidrive`, private). Current branch: `dev-main`._
+_Prepared 23 November 2026 for Claude Code. Repo: `C:\Coding\SANDBOX\spotidrive` (remote `github.com/jererigg-it/spotidrive`, private; moved from `M3LTY0/spotidrive` on 23 Nov 2026). Current branch: `dev-main`._
 
 ## 1. Your role and working rules
 
