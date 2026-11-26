@@ -6,6 +6,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
 import { buildLaunchUrl, timestampToIso } from "@/app/google/util/eta";
 import { createTrip, errorResponse, stateName } from "@/app/google/util/navconnect";
+import { startPolling } from "@/app/google/util/poller";
 import { createRecord } from "@/app/google/util/tripStore";
 
 export async function POST(request: NextRequest) {
@@ -48,6 +49,8 @@ export async function POST(request: NextRequest) {
       events: [],
       lastState: stateName(trip),
     });
+    // Keep recording ETA updates server-side while the phone is in Maps.
+    await startPolling(tripId);
     return NextResponse.json(
       { tripId, launchUrl, tokenExpiresAt: timestampToIso(trip.authToken?.expireTime) },
       { status: 201 },

@@ -48,19 +48,25 @@ export async function readRecord(tripId: string): Promise<TripRecord | null> {
   }
 }
 
-/** Most recently created trip, or null if none exist. */
-export async function latestTripId(): Promise<string | null> {
+/** Ids of every stored trip (unordered). */
+export async function listTripIds(): Promise<string[]> {
   let names: string[];
   try {
     names = await fs.readdir(DIR);
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return [];
     throw e;
   }
+  return names
+    .filter((n) => n.endsWith(".json"))
+    .map((n) => n.slice(0, -".json".length))
+    .filter(isTripId);
+}
+
+/** Most recently created trip, or null if none exist. */
+export async function latestTripId(): Promise<string | null> {
   let best: { id: string; created: string } | null = null;
-  for (const n of names) {
-    const id = n.replace(/\.json$/, "");
-    if (n === id || !isTripId(id)) continue;
+  for (const id of await listTripIds()) {
     const rec = await readRecord(id);
     if (rec && (!best || rec.createdAt > best.created)) best = { id, created: rec.createdAt };
   }

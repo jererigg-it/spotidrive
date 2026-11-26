@@ -101,7 +101,35 @@ So the app must be registered/verified in the Cloud Console before **any** trip 
   - No new firewall rule was needed. Windows already has two inbound Allow rules for `C:\program files\nodejs\node.exe`, on the **Public** profile, all ports (probably from an earlier "allow access" prompt).
   - The Wi-Fi network is categorised as Public.
   - Hardening option, Jerry's call: make home Wi-Fi Private and narrow the Node rule to Private + LocalSubnet. As things stand, any Node server on any port is reachable on public Wi-Fi.
-- Next: create a trip from the phone. It should return 403 "not registered" until NavConnect verification is approved. After approval, run the PoC drive.
+- **NavConnect verification appears APPROVED (23 Nov).** A trip created from the phone returned `POST /google/api/trip 201`, and then `trip/latest` and `trip/latest/budget` returned 200. Stored as `Apps/Web/data/trips/0883f0d8-….json`. Before approval this was a 403.
+- The test trip has a baseline and is now `SUSPENDED`, so Maps launched with the IntentLauncher referrer (no `setPackage`) and Google accepted it. A Kotlin launcher is probably unnecessary. Still to confirm with Jerry: did an app chooser appear?
+
+## Session 4 (26 Nov): server-side trip poller
+- Problem: snapshots were only stored when something called `GET /trip/...`. During a drive the app is in the background (timers paused), and GetTrip only returns the current state, so updates were lost.
+- **New files:**
+  - `Apps/Web/src/app/google/util/pollPolicy.ts`: pure rules.
+    - Every 30 s while ENROUTE, 120 s when NEW/SUSPENDED.
+    - Stops on ARRIVED/FAILED/CLIENT_ERROR, at token expiry (else created + 12 h), on gRPC NOT_FOUND, or after 20 errors in a row.
+    - Exponential backoff, capped at 10 min.
+    - Optional `NAVCONNECT_POLL_SECONDS` (active interval; idle = 4×).
+  - `Apps/Web/src/app/google/util/poller.ts`: setTimeout loop per trip.
+    - State on `globalThis`, so dev hot-reloads don't duplicate timers. In-process: assumes a single server.
+    - Logs `[poller] <id8> …`.
+  - `Apps/Web/src/instrumentation.ts`: on server start, resumes polling for non-terminal, unexpired trips (not awaited).
+  - `Apps/Web/test/pollPolicy.test.mjs`.
+- **Changed:**
+  - `POST /google/api/trip` starts polling.
+  - `GET /google/api/trip/{id}` adds a `polling` status object (null if not polled since server start).
+  - `tripStore.ts` gets `listTripIds()`.
+  - `trips.ts` uses `TERMINAL_STATES` from pollPolicy.
+  - `.env.example` documents `NAVCONNECT_POLL_SECONDS`.
+- **Fixed:** `npm run test:google` was broken on Node 24.20 (`node --test test/` no longer takes a directory). It's now `node --test "test/**/*.test.mjs"`.
+- Verified:
+  - 14/14 tests, `tsc` clean, eslint clean on the google code, `npm run build` OK.
+  - Live smoke test on `next dev -p 3007` with a throwaway trip record. On startup it resumed only that trip (the real 23 Nov trip was skipped as expired). One real GetTrip → NOT_FOUND → poller stopped. Throwaway record deleted afterwards.
+  - Not yet tested on a real moving trip.
+- Note: the poller only runs while `next dev`/`next start` is running on the PC. Keep it running for the whole drive.
+- Next: PoC drive. Create trip → Maps → consent → drive → expect `[poller] … ENROUTE Ns left (event #n)` lines and a growing `history`, ending in ARRIVED.
 
 ## Decisions (confirmed by Jerry, 23 Nov)
 - Android package: **`com.jererigg.spotidrive`**
