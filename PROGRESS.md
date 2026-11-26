@@ -131,6 +131,28 @@ So the app must be registered/verified in the Cloud Console before **any** trip 
 - Note: the poller only runs while `next dev`/`next start` is running on the PC. Keep it running for the whole drive.
 - Next: PoC drive. Create trip → Maps → consent → drive → expect `[poller] … ENROUTE Ns left (event #n)` lines and a growing `history`, ending in ARRIVED.
 
+## Session 4b (26 Nov): "Share to SpotiDrive"
+- Why: NavConnect only reports trips our backend creates and launches with a token. A navigation started by hand in Maps/Waze can't be detected. Alternatives were discussed with Jerry: reading Maps' notification (fragile; Play restrictions) and accessibility/Android Auto (not viable). Share-to-app chosen.
+- **Works (verified on the A52s, 26 Nov):** Google Maps → place → Share → SpotiDrive created trip `9c3dca4c` to "Tsuut'ina Gas, 5958 Weaselhead Rd, Calgary, AB T3T 0E5", reopened Maps navigating, and the poller started.
+- **Backend:**
+  - `POST /google/api/trip` also accepts `{shared}` (≤2000 chars), and the response now includes `destination` and `resolvedFrom`.
+  - Errors: 422 if no place is found, 502 if link resolution fails.
+  - New `util/share.ts` (pure). Order: coordinates in a URL (Waze `ll=`, Google `!3d!4d` pin, `@lat,lng`, `q=`/`query=`/`destination=`) > name/address text > URL query/place name > short link.
+  - New `util/shareResolve.ts` follows `maps.app.goo.gl` redirects by hand. Every hop must be https and on Google hosts (`isGoogleHost`: anchored google.<com|cc|co.cc|com.cc>), max 5 hops, 8 s timeout.
+  - A test caught `google.com.evil.example` passing the first, looser regex. Fixed.
+  - `test/share.test.mjs`: 24/24 tests total.
+- **App:**
+  - Installed `expo-sharing` (approved). Plugin `["expo-sharing", {android: {enabled: true, singleShareMimeTypes: ["text/plain"]}}]`.
+  - `package.json` `overrides: {"react-dom": "19.3.0"}`. npm ERESOLVE'd because the optional web-only react-dom@19.3.1 wants react ^19.3.1 while Expo pins 19.3.0.
+  - **Don't use `--legacy-peer-deps`:** it silently removed reanimated, worklets and gesture-handler.
+  - New `src/app/share.tsx`: Share screen. Sends `{shared}`, clears the payload on success, launches Maps automatically.
+  - New `src/app/+native-intent.ts`: `spotidrive://expo-sharing` → `/share` (warm start), with a `__DEV__` log.
+  - Root `_layout.tsx` `OpenShareScreen`: checks `useIncomingShare()` and pushes `/share` once per text. Needed because on a **cold start the dev-client launcher swallows the link** (the app opens at `spotidrive:///`) while expo-sharing still holds the payload.
+  - Dev build only: a cold-start share first shows the dev launcher; tap the recent server.
+  - `.env.local` is now `EXPO_PUBLIC_API_URL=http://127.0.0.1:3000`, used with `adb reverse tcp:3000 tcp:3000` (USB). The PC's Wi-Fi IP changed (10.0.0.117 → 10.187.154.182), which broke the first attempt.
+- **Mistake during testing:** an adb test share "zzcold" was accepted as an address (any text ≥3 chars is) and created a real throwaway trip (`7b3f3848`), opening Maps. Its local record was deleted, so the poller stops on its next tick. Use 2-char junk ("zz" → 422) for harmless tests.
+- **Bigger issue for real drives:** away from home the phone can't reach a backend running on the PC's LAN. Trip creation has to happen while connected; the poller runs on the PC regardless. The Spotify side during a drive will need the backend reachable (tunnel or hosting). Decide later.
+
 ## Decisions (confirmed by Jerry, 23 Nov)
 - Android package: **`com.jererigg.spotidrive`**
 - Expo app: new, scaffolded in `Apps/Android`

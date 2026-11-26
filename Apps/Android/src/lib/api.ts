@@ -60,6 +60,9 @@ export type CreateTripResponse = {
   tripId: string;
   launchUrl: string;
   tokenExpiresAt: string | null;
+  destination?: { destination?: string; placeId?: string };
+  /** How a shared text was turned into a destination (null if not shared). */
+  resolvedFrom?: string | null;
 };
 
 export type EtaSnapshot = {
@@ -96,6 +99,13 @@ export const google = {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ destination }),
+    }),
+  /** Text shared from Google Maps / Waze; the backend works out the destination. */
+  createTripFromShare: (base: string, shared: string) =>
+    request<CreateTripResponse>(base, "/google/api/trip", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ shared }),
     }),
   getTrip: (base: string, id = "latest") =>
     request<TripView>(base, `/google/api/trip/${encodeURIComponent(id)}`),

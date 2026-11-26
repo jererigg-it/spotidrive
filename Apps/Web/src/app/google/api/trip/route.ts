@@ -1,5 +1,8 @@
 // POST /google/api/trip
-// Body: { "destination": "address or lat,lng" } or { "placeId": "ChIJ..." }
+// Body (exactly one of):
+//   { "destination": "address or lat,lng" }
+//   { "placeId": "ChIJ..." }
+//   { "shared": "<text shared from Google Maps or Waze>" }   (Share to SpotiDrive)
 // Creates a Navigation Connect trip and returns the URL the Android app must
 // open in Google Maps (with EXTRA_REFERRER_NAME set to our package).
 import { NextRequest, NextResponse } from "next/server";
@@ -7,7 +10,10 @@ import { randomUUID } from "node:crypto";
 import { buildLaunchUrl, timestampToIso } from "@/app/google/util/eta";
 import { createTrip, errorResponse, stateName } from "@/app/google/util/navconnect";
 import { startPolling } from "@/app/google/util/poller";
+import { ShareError, resolveShared } from "@/app/google/util/shareResolve";
 import { createRecord } from "@/app/google/util/tripStore";
+
+const MAX_SHARED_CHARS = 2_000;
 
 export async function POST(request: NextRequest) {
   let body: unknown;
@@ -16,14 +22,34 @@ export async function POST(request: NextRequest) {
   } catch {
     return NextResponse.json({ error: "Body must be JSON" }, { status: 400 });
   }
-  const b = (body ?? {}) as { destination?: unknown; placeId?: unknown };
-  const placeId = typeof b.placeId === "string" ? b.placeId.trim() : "";
-  const destination = typeof b.destination === "string" ? b.destination.trim() : "";
-  if (!placeId === !destination) {
+  const b = (body ?? {}) as { destination?: unknown; placeId?: unknown; shared?: unknown };
+  const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+  const placeId = str(b.placeId);
+  let destination = str(b.destination);
+  const shared = str(b.shared);
+  if ([placeId, destination, shared].filter(Boolean).length !== 1) {
     return NextResponse.json(
-      { error: "Provide exactly one of 'destination' or 'placeId'" },
+      { error: "Provide exactly one of 'destination', 'placeId' or 'shared'" },
       { status: 400 },
     );
+  }
+
+  let resolvedFrom: string | null = null;
+  if (shared) {
+    if (shared.length > MAX_SHARED_CHARS) {
+      return NextResponse.json({ error: "Shared text is too long" }, { status: 400 });
+    }
+    try {
+      const r = await resolveShared(shared);
+      destination = r.destination;
+      resolvedFrom = r.source;
+    } catch (e) {
+      if (e instanceof ShareError) {
+        return NextResponse.json({ error: e.message }, { status: 422 });
+      }
+      console.error("[share] resolve failed", e);
+      return NextResponse.json({ error: "Couldn't resolve the shared link" }, { status: 502 });
+    }
   }
   const dest = placeId ? { placeId } : { destination };
 
@@ -52,7 +78,13 @@ export async function POST(request: NextRequest) {
     // Keep recording ETA updates server-side while the phone is in Maps.
     await startPolling(tripId);
     return NextResponse.json(
-      { tripId, launchUrl, tokenExpiresAt: timestampToIso(trip.authToken?.expireTime) },
+      {
+        tripId,
+        launchUrl,
+        tokenExpiresAt: timestampToIso(trip.authToken?.expireTime),
+        destination: dest,
+        resolvedFrom,
+      },
       { status: 201 },
     );
   } catch (e) {
