@@ -26,7 +26,18 @@
       "./plugins/withDebugKeystore",
       "./plugins/withShortCxxDir",
       "expo-router",
-      "expo-status-bar"
+      "expo-status-bar",
+      [
+        "expo-sharing",
+        {
+          "android": {
+            "enabled": true,
+            "singleShareMimeTypes": [
+              "text/plain"
+            ]
+          }
+        }
+      ]
     ],
     "scheme": "spotidrive"
   }
