@@ -1,13 +1,11 @@
-import { NextRequest, NextResponse } from "next/server";
-import { RefreshToken } from "@/app/spotify//util/refresher";
+import { NextResponse } from "next/server";
+import { RefreshToken } from "@/app/spotify/util/refresher";
+import { problem, fromSpotify } from "@/app/spotify/util/respond";
 
-export async function GET(request: NextRequest) {
+export async function GET() {
   const token = await RefreshToken();
   if (token === undefined) {
-    return NextResponse.json(
-      { error: "¯\\_(ツ)_/¯, you might be cooked" },
-      { status: 400 },
-    );
+    return problem("not_logged_in");
   }
 
   const data = await fetch(
@@ -18,16 +16,14 @@ export async function GET(request: NextRequest) {
       },
     },
   );
-  if (data.status === 200) {
-    const reply = await data.json();
-    const finalrep = NextResponse.json(reply, { status: 200 });
-    return finalrep;
-  } else if (data.status === 204) {
-    return NextResponse.json({ error: "No Music Playing" }, { status: 204 });
-  } else {
-    return NextResponse.json(
-      { error: "¯\\_(ツ)_/¯, you might be cooked" },
-      { status: 400 },
-    );
+
+  if (data.status === 204) {
+    return problem("nothing_playing");
   }
+  if (!data.ok) {
+    return fromSpotify(data);
+  }
+
+  const reply = await data.json();
+  return NextResponse.json(reply, { status: 200 });
 }

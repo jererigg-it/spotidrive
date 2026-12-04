@@ -8,10 +8,15 @@ export async function registerCook(
 ) {
   const cookieStore = await cookies();
   cookieStore.set(name, value, {
-    expires: expires, 
-    maxAge:maxAge,
+    expires: expires,
+    maxAge: maxAge,
     httpOnly: true,
-    sameSite:"lax",
-    path: "/"
-  })
+    sameSite: "lax",
+    path: "/",
+  });
+}
+
+export async function removeCook(name: string) {
+  const cookieStore = await cookies();
+  cookieStore.delete(name);
 }
