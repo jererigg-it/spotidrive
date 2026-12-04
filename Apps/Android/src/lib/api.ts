@@ -119,8 +119,16 @@ export type SearchHit = {
   name: string;
   uri: string;
   album: string;
-  img?: string;
+  img: string | null;
   artist: string;
+  duration_ms: number;
+};
+
+export type PlaylistSummary = {
+  id: string;
+  name: string;
+  tracks: number;
+  image: string | null;
 };
 
 export const spotify = {
@@ -131,7 +139,14 @@ export const spotify = {
       "/spotify/api/search?" + new URLSearchParams({ track, artist }).toString(),
     ),
   queue: (base: string, uri: string) =>
-    request(base, "/spotify/api/queue?" + new URLSearchParams({ track: uri }).toString()),
+    request(base, "/spotify/api/queue?" + new URLSearchParams({ track: uri }).toString(), {
+      method: "POST",
+    }),
+  playlists: (base: string, q = "") =>
+    request<PlaylistSummary[]>(
+      base,
+      "/spotify/api/playlists" + (q ? "?" + new URLSearchParams({ q }).toString() : ""),
+    ),
 };
 
 /** Hide the trip bearer token if a launch URL is ever shown on screen. */
