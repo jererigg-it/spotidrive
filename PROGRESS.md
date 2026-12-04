@@ -153,6 +153,22 @@ So the app must be registered/verified in the Cloud Console before **any** trip 
 - **Mistake during testing:** an adb test share "zzcold" was accepted as an address (any text ≥3 chars is) and created a real throwaway trip (`7b3f3848`), opening Maps. Its local record was deleted, so the poller stops on its next tick. Use 2-char junk ("zz" → 422) for harmless tests.
 - **Bigger issue for real drives:** away from home the phone can't reach a backend running on the PC's LAN. Trip creation has to happen while connected; the poller runs on the PC regardless. The Spotify side during a drive will need the backend reachable (tunnel or hosting). Decide later.
 
+## Session 5 (4 Dec): Spotify error handling, playlists, polish
+- Coaching session: Jerry converted `playing`/`queue`/`search` to the new error helper himself (with reviews), and started the playlists route. He ran `next dev` himself for the first time and logged in from the PC browser. At his request Claude wrote the pieces listed below as "(Claude)".
+- **Error helper** `spotify/util/respond.ts` (new, Claude): `problem(kind, message?, status?)` with kinds `not_logged_in` 401, `bad_input` 400, `spotify_failed` 502, `nothing_playing` 204 (no body); `fromSpotify(res)` maps Spotify 401 → 401, 429 → 429, else 502, including Spotify's message. Every error body is `{ error, code }`. All routes use guard clauses: input → token → Spotify → `!ok` → success.
+- **Playlists** `GET /spotify/api/playlists[?q=]` (new; Jerry started, Claude finished): pages through `/me/playlists` (50/page, cap 20 pages), keeps playlists owned by `/me` or collaborative with >0 tracks (dev mode returns 403 on `/playlists/{id}/items` for merely followed ones), optional case-insensitive name filter. Returns `{ id, name, tracks, image }[]`. Login scopes now include `playlist-read-private playlist-read-collaborative`.
+- **Types** `spotify/util/types.ts` (new): `SpotifyUser`, `SpotifyPlaylist`, `SpotifyPage<T>`, `PlaylistSummary`, `SpotifyTrack`, `TrackSummary`, `toTrackSummary()`. Replaced Jerry's `util/SpotifyPlaylist.ts` (removed).
+- **Polish (Claude):**
+  - Callback: handles `?error=access_denied`, checks `data.ok` before storing cookies (it used to store `undefined`), no longer echoes tokens to the browser (returns `{ loggedIn, scope }`).
+  - `state`: `/login` sets an httpOnly `spotify_state` cookie (10 min); the callback requires a match and deletes it.
+  - `refresher.ts`: on `invalid_grant` deletes the dead refresh cookie; other refresh failures keep it; returns `undefined` → routes answer 401.
+  - `cook.ts`: adds `removeCook()`.
+  - `search`: typed (no `any`), returns `duration_ms`, smallest album image or `null`.
+  - `queue` is now **POST** (GET → 405). App `api.ts` updated: `queue` uses POST, `SearchHit` has `duration_ms`/`img: string | null`, new `spotify.playlists()` + `PlaylistSummary` type.
+- Verified: web + app `tsc` clean, eslint clean on `spotify/**`. Smoke-tested without cookies on Jerry's running `next dev`: login sets `spotify_state` + 307; bad state → 400; denied → 401; queue GET → 405, POST without track → 400, without login → 401; search/playlists without login → 401. **Logged-in paths (search, playlists paging, queue POST) not yet re-checked after the polish**; log in again first (the state cookie is new).
+- Session ended with route 2 briefed but not started (Jerry's to write). Next 16 dynamic params: `GET(_req, ctx: RouteContext<"/spotify/api/playlists/[id]">)` then `const { id } = await ctx.params` (see `node_modules/next/dist/docs/01-app/03-api-reference/03-file-conventions/route.md`). Nothing from session 5 is committed yet.
+- Still to do on the Spotify side: route 2 `GET /spotify/api/playlists/[id]` (tracks via `/playlists/{id}/items`, paging, skip null/local/episodes, use `toTrackSummary`); tokens on the phone (depends on the backend-access decision); budget-fitting design.
+
 ## Decisions (confirmed by Jerry, 23 Nov)
 - Android package: **`com.jererigg.spotidrive`**
 - Expo app: new, scaffolded in `Apps/Android`
@@ -160,6 +176,8 @@ So the app must be registered/verified in the Cloud Console before **any** trip 
 - Token Creator on the service account: granted
 - Spotify secret: untracked, moved to `.env.local`
 - Verification form: Jerry fills it, Claude reviews before submit
+- **App ID (4 Dec):** keep `com.jererigg.spotidrive`. The old `com.jerryrig.spottydrive` from earlier notes isn't used anywhere.
+- **Maps launch (4 Dec):** no app chooser appeared; the IntentLauncher went straight into Google Maps. No Kotlin launcher needed.
 - Still open: Android build route. Local `npx expo run:android` is viable: Android Studio, the SDK at `%LOCALAPPDATA%\Android\Sdk`, adb and Java are installed, and there's no EAS CLI. Recommend local; confirm with Jerry.
 
 ## Done
@@ -198,7 +216,7 @@ So the app must be registered/verified in the Cloud Console before **any** trip 
    - Don't break Spotify's `127.0.0.1` redirect.
    - The Google endpoints have no auth. Acceptable for a LAN proof of concept, but note it.
 4. After approval: proof-of-concept drive. Create a trip, launch Maps, accept consent, drive, and confirm at least one ETA update is stored.
-5. Commit only when Jerry asks (branch `dev-main`). Nothing from this session is committed.
+5. Commit only when Jerry asks (branch `dev-main`). _(Stale: sessions 3, 4 and 4b are committed and pushed as `37023bed`, `aa834dcd`, `06ca3e85`; checked 4 Dec. See `NEXT_SESSION.md` for the current plan.)_
 
 ## Navigation Connect facts confirmed this session (docs, 23 Nov)
 - CreateTrip: `POST v1/projects/{project}/trips?tripId=<uuid>`, body `{ androidAppId, config }`. No destination field: the destination goes only in the launch URL.
