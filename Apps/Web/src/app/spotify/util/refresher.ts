@@ -46,9 +46,11 @@ export async function RefreshToken(): Promise<string | undefined> {
 
   const reply = await data.json();
   await registerCook("access", reply.access_token, undefined, reply.expires_in);
-  // Spotify sometimes rotates the refresh token; keep the new one if sent.
-  if (reply.refresh_token !== undefined) {
-    await registerCook("refresh", reply.refresh_token, curDate(6), undefined);
-  }
+  // Re-set the refresh cookie on every refresh so its 6-month expiry slides
+  // forward while the app is in use; otherwise it would end 6 months after
+  // login no matter how often it's used. Spotify sometimes rotates the
+  // refresh token: keep the new one if sent, else the one we already have.
+  const nextRefresh: string = reply.refresh_token ?? refreshToken.value;
+  await registerCook("refresh", nextRefresh, curDate(6), undefined);
   return reply.access_token;
 }

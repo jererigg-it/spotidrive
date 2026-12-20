@@ -5,7 +5,6 @@ import type {
   PlaylistSummary,
   SpotifyPage,
   SpotifyPlaylist,
-  SpotifyUser,
 } from "@/app/spotify/util/types";
 
 // 50 per page is Spotify's max; 20 pages = up to 1000 playlists per request.
@@ -27,13 +26,6 @@ export async function GET(request: NextRequest) {
   }
   const headers = { Authorization: "Bearer " + token };
 
-  // Who is logged in? Needed to tell owned playlists from followed ones.
-  const meRes = await fetch("https://api.spotify.com/v1/me", { headers });
-  if (!meRes.ok) {
-    return fromSpotify(meRes);
-  }
-  const me: SpotifyUser = await meRes.json();
-
   // Paging: follow `next` until Spotify says there are no more pages.
   const all: SpotifyPlaylist[] = [];
   let url: string | null =
@@ -54,7 +46,7 @@ export async function GET(request: NextRequest) {
   const payload = all
     .filter(
       (p) =>
-        (p.owner.id === me.id || p.collaborative) &&
+        (p.owner.id !== "spotify") &&
         p.items.total > 0 &&
         (q === "" || p.name.toLowerCase().includes(q)),
     )

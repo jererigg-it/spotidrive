@@ -147,7 +147,22 @@ export const spotify = {
       base,
       "/spotify/api/playlists" + (q ? "?" + new URLSearchParams({ q }).toString() : ""),
     ),
+  /** Tracks of one playlist (same shape as search hits). */
+  playlistTracks: (base: string, id: string) =>
+    request<SearchHit[]>(base, `/spotify/api/playlists/${encodeURIComponent(id)}`),
+  /** Deletes the Spotify cookies on the backend. */
+  logout: (base: string) => request(base, "/spotify/api/logout", { method: "POST" }),
 };
+
+/** Spotify's page where users remove an app's access to their account. */
+export const SPOTIFY_MANAGE_APPS_URL = "https://www.spotify.com/account/apps/";
+
+/** Link back to a Spotify item (required when showing its cover art). */
+export function spotifyWebUrl(uri: string) {
+  // spotify:track:<id> / spotify:playlist:<id> -> https://open.spotify.com/track/<id>
+  const [, type, id] = uri.split(":");
+  return `https://open.spotify.com/${type}/${id}`;
+}
 
 /** Hide the trip bearer token if a launch URL is ever shown on screen. */
 export function redactToken(url: string) {
