@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { clientID, redirectLink, clientSecret } from "@/../secret/details";
-import { registerCook, removeCook } from "@/app/spotify/util/cook";
-import { curDate } from "@/app/spotify/util/currDate";
+import { removeCook } from "@/app/spotify/util/cook";
+import { saveTokens } from "@/app/spotify/util/tokenStore";
 import { problem, fromSpotify } from "@/app/spotify/util/respond";
 
 export async function GET(request: NextRequest) {
@@ -47,10 +47,15 @@ export async function GET(request: NextRequest) {
   }
 
   const reply = await data.json();
-  await registerCook("access", reply.access_token, undefined, reply.expires_in);
-  await registerCook("refresh", reply.refresh_token, curDate(6), undefined);
+  // Keep the tokens on the backend (not in this browser's cookies), so the
+  // phone can use the same login. expires_in is in seconds; Date.now() is ms.
+  await saveTokens({
+    access: reply.access_token,
+    refresh: reply.refresh_token,
+    expiresAt: Date.now() + reply.expires_in * 1000,
+  });
 
-  // Don't echo the tokens back: they live in the httpOnly cookies now.
+  // Don't echo the tokens back: they live in the token store now.
   return NextResponse.json(
     { loggedIn: true, scope: reply.scope },
     { status: 200 },

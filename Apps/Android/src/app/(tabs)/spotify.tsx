@@ -1,8 +1,7 @@
-// Spotify tab: calls Jerry's /spotify/api routes as they are today.
-// Note: those routes read the Spotify tokens from cookies set by the login
-// callback on 127.0.0.1, so from the phone they'll answer 401 until the
-// phone has its own way to log in. That's expected for now.
-import { useState } from "react";
+// Spotify tab: calls Jerry's /spotify/api routes.
+// The backend keeps the Spotify tokens itself (data/spotify-tokens.json), so
+// after one login from the PC browser on 127.0.0.1 the phone can use them too.
+import { useEffect, useRef, useState } from "react";
 import { Image, Linking, Pressable, ScrollView, Text, View } from "react-native";
 import { Button, Field, Note, ResponseView, Section, colors, styles } from "@/components/ui";
 import {
@@ -11,27 +10,36 @@ import {
   spotify,
   spotifyWebUrl,
   type ApiResult,
+  type NowPlaying,
   type PlaylistSummary,
   type SearchHit,
 } from "@/lib/api";
 import { useSettings } from "@/lib/settings";
 
-// A long playlist can have up to 2,000 tracks; rendering them all in a
-// ScrollView is slow, so only the first ones are listed (totals cover all).
-const MAX_SHOWN_TRACKS = 100;
+// A playlist can have up to 2,000 tracks. Drawing them all at once makes the
+// tab slow to open, so the first ones are drawn straight away and the rest
+// only when asked for ("Show all").
+const FIRST_SHOWN_TRACKS = 100;
+// How long the "Added to queue" banner stays up.
+const TOAST_MS = 2500;
+
+type Toast = { text: string; ok: boolean };
 
 export default function SpotifyScreen() {
   const { baseUrl } = useSettings();
   const [busy, setBusy] = useState<string | null>(null);
-  const [playing, setPlaying] = useState<ApiResult | null>(null);
+  const [playing, setPlaying] = useState<ApiResult<NowPlaying> | null>(null);
   const [track, setTrack] = useState("");
   const [artist, setArtist] = useState("");
   const [search, setSearch] = useState<ApiResult<SearchHit[]> | null>(null);
-  const [queued, setQueued] = useState<ApiResult | null>(null);
+  const [queuing, setQueuing] = useState<string | null>(null); // uri being added
+  const [toast, setToast] = useState<Toast | null>(null);
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [filter, setFilter] = useState("");
   const [lists, setLists] = useState<ApiResult<PlaylistSummary[]> | null>(null);
   const [picked, setPicked] = useState<PlaylistSummary | null>(null);
   const [tracks, setTracks] = useState<ApiResult<SearchHit[]> | null>(null);
+  const [showAll, setShowAll] = useState(false);
   const [loggedOut, setLoggedOut] = useState<ApiResult | null>(null);
 
   async function run<T>(key: string, fn: () => Promise<T>) {
@@ -43,11 +51,36 @@ export default function SpotifyScreen() {
     }
   }
 
-  const queue = (uri: string) =>
-    run("queue", async () => setQueued(await spotify.queue(baseUrl, uri)));
+  // Don't leave a timer running if the screen goes away.
+  useEffect(() => () => clearTimeout(toastTimer.current ?? undefined), []);
+
+  function showToast(t: Toast) {
+    clearTimeout(toastTimer.current ?? undefined);
+    setToast(t);
+    toastTimer.current = setTimeout(() => setToast(null), TOAST_MS);
+  }
+
+  async function queue(hit: SearchHit) {
+    if (queuing) return; // one at a time, so repeated taps don't queue twice
+    setQueuing(hit.uri);
+    try {
+      const res = await spotify.queue(baseUrl, hit.uri);
+      if (res.ok) {
+        showToast({ text: `Added to queue: ${hit.name}`, ok: true });
+      } else {
+        const body = res.body as { error?: string } | string | null;
+        const why =
+          typeof body === "object" && body?.error ? body.error : res.error ?? `HTTP ${res.status}`;
+        showToast({ text: `Couldn't queue: ${why}`, ok: false });
+      }
+    } finally {
+      setQueuing(null);
+    }
+  }
 
   function pick(p: PlaylistSummary) {
     setPicked(p);
+    setShowAll(false);
     setTracks(null);
     run("tracks", async () => setTracks(await spotify.playlistTracks(baseUrl, p.id)));
   }
@@ -60,7 +93,7 @@ export default function SpotifyScreen() {
         // Nothing shown from Spotify should outlive the disconnect.
         setPlaying(null);
         setSearch(null);
-        setQueued(null);
+        setToast(null);
         setLists(null);
         setPicked(null);
         setTracks(null);
@@ -72,24 +105,27 @@ export default function SpotifyScreen() {
   const playlists = lists?.ok && Array.isArray(lists.body) ? lists.body : [];
   const trackList = tracks?.ok && Array.isArray(tracks.body) ? tracks.body : [];
   const totalSeconds = trackList.reduce((sum, t) => sum + t.duration_ms, 0) / 1000;
+  const shownTracks = showAll ? trackList : trackList.slice(0, FIRST_SHOWN_TRACKS);
+  const hiddenCount = trackList.length - shownTracks.length;
 
   return (
+    <View style={{ flex: 1 }}>
     <ScrollView style={styles.screen} contentContainerStyle={styles.scroll}>
       <Section title="Sign-in">
         <Note>
-          These routes use the Spotify tokens stored in cookies by /spotify/api/callback. Logging in
-          on the PC browser doesn&apos;t give the phone those cookies, so expect HTTP 401 here until
-          the phone can log in itself.
+          Log in once from the PC browser at http://127.0.0.1:3000/spotify/api/login. The backend
+          keeps the tokens, so this phone uses the same login. HTTP 401 here means nobody is logged
+          in (or you disconnected).
         </Note>
       </Section>
 
       <Section title="Now playing">
         <Button
-          title="GET /spotify/api/playing"
+          title="What's playing?"
           onPress={() => run("playing", async () => setPlaying(await spotify.playing(baseUrl)))}
           busy={busy === "playing"}
         />
-        <ResponseView result={playing} />
+        <NowPlayingView result={playing} />
       </Section>
 
       <Section title="Playlists">
@@ -127,15 +163,26 @@ export default function SpotifyScreen() {
           {tracks?.ok && (
             <Note>
               {trackList.length} playable tracks · {formatSeconds(totalSeconds)} in total
-              {trackList.length > MAX_SHOWN_TRACKS ? ` · showing the first ${MAX_SHOWN_TRACKS}` : ""}
             </Note>
           )}
-          {trackList.slice(0, MAX_SHOWN_TRACKS).map((t, i) => (
-            <TrackRow key={t.uri + i} hit={t} onQueue={() => queue(t.uri)} />
+          {shownTracks.map((t, i) => (
+            <TrackRow
+              key={t.uri + i}
+              hit={t}
+              onQueue={() => queue(t)}
+              adding={queuing === t.uri}
+              locked={queuing !== null}
+            />
           ))}
+          {hiddenCount > 0 && (
+            <Button
+              title={`Show the other ${hiddenCount} tracks`}
+              secondary
+              onPress={() => setShowAll(true)}
+            />
+          )}
           {tracks?.status === 404 && <Note>Spotify-made playlists can&apos;t be used.</Note>}
           {!tracks?.ok && <ResponseView label="Tracks" result={tracks} />}
-          <ResponseView label="Queue" result={queued} />
         </Section>
       )}
 
@@ -151,15 +198,20 @@ export default function SpotifyScreen() {
           disabled={!track.trim() || !artist.trim()}
         />
         {hits.map((h) => (
-          <TrackRow key={h.uri} hit={h} onQueue={() => queue(h.uri)} />
+          <TrackRow
+            key={h.uri}
+            hit={h}
+            onQueue={() => queue(h)}
+            adding={queuing === h.uri}
+            locked={queuing !== null}
+          />
         ))}
-        {!picked && <ResponseView label="Queue" result={queued} />}
         {!hits.length && <ResponseView label="Search" result={search} />}
       </Section>
 
       <Section title="Disconnect Spotify">
         <Note>
-          Signs SpotiDrive out of Spotify by deleting the backend&apos;s Spotify cookies. To remove
+          Signs SpotiDrive out of Spotify by deleting the backend&apos;s saved tokens. To remove
           SpotiDrive&apos;s access completely, also remove it from your Spotify account&apos;s apps
           page.
         </Note>
@@ -174,6 +226,65 @@ export default function SpotifyScreen() {
 
       <Note>Track names, playlists and cover art are provided by Spotify.</Note>
     </ScrollView>
+    {toast && (
+      // Floats over the bottom of the screen; tap to dismiss early.
+      <Pressable
+        onPress={() => setToast(null)}
+        accessibilityLiveRegion="polite"
+        style={{
+          position: "absolute",
+          left: 16,
+          right: 16,
+          bottom: 16,
+          backgroundColor: toast.ok ? colors.text : colors.bad,
+          borderRadius: 10,
+          paddingVertical: 12,
+          paddingHorizontal: 16,
+        }}
+      >
+        <Text style={{ color: "#FFFFFF", fontWeight: "500" }} numberOfLines={2}>
+          {toast.ok ? "✓ " : ""}
+          {toast.text}
+        </Text>
+      </Pressable>
+    )}
+    </View>
+  );
+}
+
+/** Name, artist, album and progress of what's playing (or why there's nothing). */
+function NowPlayingView({ result }: { result: ApiResult<NowPlaying> | null }) {
+  if (!result) return null;
+  if (result.status === 204) return <Note>Nothing is playing on Spotify right now.</Note>;
+  if (!result.ok || typeof result.body !== "object" || result.body === null) {
+    return <ResponseView result={result} />;
+  }
+
+  const { item, is_playing, progress_ms } = result.body;
+  if (!item) return <Note>Spotify is playing something we can&apos;t show (probably an ad).</Note>;
+
+  const artist = item.artists?.map((a) => a.name).join(", ") ?? "Podcast episode";
+  const progress = progress_ms == null ? "–" : formatSeconds(progress_ms / 1000);
+  return (
+    <Pressable
+      onPress={() => Linking.openURL(spotifyWebUrl(item.uri))}
+      style={({ pressed }) => [rowStyle, { opacity: pressed ? 0.6 : 1 }]}
+      accessibilityHint="Opens in Spotify"
+    >
+      <Cover uri={item.album?.images.at(-1)?.url ?? null} />
+      <View style={{ flex: 1 }}>
+        <Text style={titleStyle(false)} numberOfLines={1}>
+          {item.name}
+        </Text>
+        <Text style={styles.note} numberOfLines={1}>
+          {artist}
+          {item.album ? ` · ${item.album.name}` : ""}
+        </Text>
+        <Text style={styles.note}>
+          {is_playing ? "Playing" : "Paused"} · {progress} / {formatSeconds(item.duration_ms / 1000)}
+        </Text>
+      </View>
+    </Pressable>
   );
 }
 
@@ -186,7 +297,17 @@ function Cover({ uri }: { uri: string | null }) {
 }
 
 /** One track: cover + name (tap to open in Spotify) and a queue button. */
-function TrackRow({ hit, onQueue }: { hit: SearchHit; onQueue: () => void }) {
+function TrackRow({
+  hit,
+  onQueue,
+  adding,
+  locked,
+}: {
+  hit: SearchHit;
+  onQueue: () => void;
+  adding: boolean; // this track is being added right now
+  locked: boolean; // some track is being added: ignore taps until it's done
+}) {
   return (
     <View style={rowStyle}>
       <Pressable
@@ -204,8 +325,15 @@ function TrackRow({ hit, onQueue }: { hit: SearchHit; onQueue: () => void }) {
           </Text>
         </View>
       </Pressable>
-      <Pressable onPress={onQueue} hitSlop={8}>
-        <Text style={{ color: colors.accent, fontWeight: "600" }}>+ Queue</Text>
+      <Pressable
+        onPress={onQueue}
+        disabled={locked}
+        hitSlop={8}
+        style={({ pressed }) => ({ opacity: pressed || (locked && !adding) ? 0.4 : 1 })}
+      >
+        <Text style={{ color: colors.accent, fontWeight: "600" }}>
+          {adding ? "Adding…" : "+ Queue"}
+        </Text>
       </Pressable>
     </View>
   );
