@@ -17,6 +17,12 @@ export interface SpotifyPlaylist {
   images: { url: string }[] | null;
 }
 
+export interface SpotifyPlaylistItem {
+  is_local:boolean;
+  item: SpotifyTrack | null | {type:"episode"}
+
+}
+
 /** A track object (search results, playlist items). */
 export interface SpotifyTrack {
   type: "track";
