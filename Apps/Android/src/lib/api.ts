@@ -131,8 +131,27 @@ export type PlaylistSummary = {
   image: string | null;
 };
 
+/**
+ * The fields we use from /spotify/api/playing, which passes on Spotify's
+ * "Get Currently Playing Track" object. `item` is null during ads and is an
+ * episode (no album/artists) for podcasts.
+ */
+export type NowPlaying = {
+  is_playing: boolean;
+  progress_ms: number | null;
+  item: {
+    type: "track" | "episode";
+    name: string;
+    uri: string;
+    duration_ms: number;
+    artists?: { name: string }[];
+    album?: { name: string; images: { url: string }[] };
+  } | null;
+};
+
 export const spotify = {
-  playing: (base: string) => request(base, "/spotify/api/playing"),
+  /** 200 with NowPlaying, or 204 (no body) when nothing is playing. */
+  playing: (base: string) => request<NowPlaying>(base, "/spotify/api/playing"),
   search: (base: string, track: string, artist: string) =>
     request<SearchHit[]>(
       base,

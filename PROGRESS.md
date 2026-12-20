@@ -169,6 +169,17 @@ So the app must be registered/verified in the Cloud Console before **any** trip 
 - Session ended with route 2 briefed but not started (Jerry's to write). Next 16 dynamic params: `GET(_req, ctx: RouteContext<"/spotify/api/playlists/[id]">)` then `const { id } = await ctx.params` (see `node_modules/next/dist/docs/01-app/03-api-reference/03-file-conventions/route.md`). Nothing from session 5 is committed yet.
 - Still to do on the Spotify side: route 2 `GET /spotify/api/playlists/[id]` (tracks via `/playlists/{id}/items`, paging, skip null/local/episodes, use `toTrackSummary`); tokens on the phone (depends on the backend-access decision); budget-fitting design.
 
+## Session 6 (15–19 Dec): Spotify side finished (bar phone testing)
+- Session 5 work was committed as `d924c451`. Jerry re-checked all logged-in routes on the PC: all fine.
+- **Route 2** `GET /spotify/api/playlists/[id]` (new; Jerry wrote it, Claude added the id regex): validates a 22-char base-62 id → token → pages `/v1/playlists/{id}/items?limit=100` (cap 20 pages) → drops local files, null items and episodes → `TrackSummary[]`. New type `SpotifyPlaylistItem { is_local; item: SpotifyTrack | null | {type:"episode"} }`. Tested: own, collaborative and followed-by-others playlists work; bad id → 400.
+- **Finding:** followed playlists by other users ARE readable; Spotify-made playlists return **404**. So `/spotify/api/playlists` now filters `owner.id !== "spotify"` (plus >0 tracks) and no longer calls `/me` (Jerry's change).
+- **Logout** `POST /spotify/api/logout` (new, Claude at Jerry's request): deletes the token file and any Spotify cookies, 204. Spotify has no revoke API; the app links to spotify.com/account/apps.
+- **`not_found`** kind in `respond.ts` (404, "Not available"); `fromSpotify` maps Spotify 404 to it without Spotify's misleading "Resource not found" text.
+- **Tokens moved to the backend** (Claude, explained step by step): new `spotify/util/tokenStore.ts` keeps `{access, refresh, expiresAt}` in `Apps/Web/data/spotify-tokens.json` (gitignored via `Apps/Web/data/`, atomic write via tmp + rename). Callback saves there; `refresher.ts` reads it, refreshes 60 s early, keeps the old refresh token if Spotify doesn't rotate it, clears the file on `invalid_grant`. Login still happens once from the PC browser on 127.0.0.1; the `spotify_state` cookie stays a cookie. Single user: anyone who can reach the backend uses these tokens. `util/currDate.ts` was unused afterwards and deleted (Jerry's OK).
+- **App** (`Apps/Android`): `api.ts` gains `playlistTracks`, `logout`, `spotifyWebUrl`, `SPOTIFY_MANAGE_APPS_URL`; Spotify tab rewritten: playlist picker → tracks (count, total length, first 100 listed, queue each), Open-in-Spotify links, Disconnect + Spotify apps page, "provided by Spotify" credit (Spotify logo still needed before any release).
+- Verified: web `tsc` + eslint on `spotify/**` clean; app `tsc` clean. App ESLint isn't installed (not added). **Not yet tested:** token-store login, logout and every route from the phone.
+- Next: Jerry logs in again (old cookies no longer used) and tests from the PC, then from the phone on home Wi-Fi; then Tailscale + a shared secret on the Google endpoints; then commit; then the test drive.
+
 ## Decisions (confirmed by Jerry, 23 Nov)
 - Android package: **`com.jererigg.spotidrive`**
 - Expo app: new, scaffolded in `Apps/Android`
@@ -178,6 +189,7 @@ So the app must be registered/verified in the Cloud Console before **any** trip 
 - Verification form: Jerry fills it, Claude reviews before submit
 - **App ID (4 Dec):** keep `com.jererigg.spotidrive`. The old `com.jerryrig.spottydrive` from earlier notes isn't used anywhere.
 - **Maps launch (4 Dec):** no app chooser appeared; the IntentLauncher went straight into Google Maps. No Kotlin launcher needed.
+- **Backend access (19 Dec):** Tailscale for now (private network between Jerry's phone and PC; PC stays the server). Proper hosting (database, per-user Spotify login, scheduled ETA polling) only when other people will use the app. Nothing installed yet.
 - Still open: Android build route. Local `npx expo run:android` is viable: Android Studio, the SDK at `%LOCALAPPDATA%\Android\Sdk`, adb and Java are installed, and there's no EAS CLI. Recommend local; confirm with Jerry.
 
 ## Done
