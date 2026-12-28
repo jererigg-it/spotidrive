@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { stopDj } from "@/app/drive/util/dj";
 import { removeCook } from "@/app/spotify/util/cook";
 import { clearTokens } from "@/app/spotify/util/tokenStore";
 
@@ -16,6 +17,7 @@ const SPOTIFY_COOKIES = ["spotify_state", "access", "refresh"];
  * the user also removes it at spotify.com/account/apps.
  */
 export async function POST() {
+  stopDj("Disconnected from Spotify");
   await clearTokens();
   for (const name of SPOTIFY_COOKIES) {
     await removeCook(name);

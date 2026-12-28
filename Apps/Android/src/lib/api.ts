@@ -12,6 +12,9 @@ export type ApiResult<T = unknown> = {
 
 const TIMEOUT_MS = 15_000;
 
+// Proves to the backend that the call comes from this app (see Apps/Web/src/proxy.ts).
+const APP_SECRET = process.env.EXPO_PUBLIC_APP_SECRET ?? "";
+
 export async function request<T = unknown>(
   baseUrl: string,
   path: string,
@@ -23,7 +26,11 @@ export async function request<T = unknown>(
   try {
     const res = await fetch(joinUrl(baseUrl, path), {
       ...init,
-      headers: { Accept: "application/json", ...(init.headers ?? {}) },
+      headers: {
+        Accept: "application/json",
+        "x-app-secret": APP_SECRET,
+        ...(init.headers ?? {}),
+      },
       signal: controller.signal,
     });
     const text = await res.text();
@@ -172,6 +179,49 @@ export const spotify = {
   /** Deletes the Spotify cookies on the backend. */
   logout: (base: string) => request(base, "/spotify/api/logout", { method: "POST" }),
 };
+
+// ---- Drive music (the DJ on the PC) ---------------------------------------
+
+export type DriveEnding = "pause" | "continue" | "arrive" | "arrive-quick";
+
+export type DriveMusicStatus = {
+  active: boolean;
+  /** What happens after the last song. */
+  ending: DriveEnding;
+  /** The rest is missing if it hasn't run since the server started. */
+  playlist?: string;
+  note?: string;
+  next?: string | null;
+  songsQueued?: number;
+  lastError?: string | null;
+  /** How well the music fitted, once the drive is over. */
+  result?: string | null;
+};
+
+export const drive = {
+  musicStatus: (base: string) => request<DriveMusicStatus>(base, "/drive/api/music"),
+  startMusic: (base: string, playlistId: string, name: string) =>
+    request<DriveMusicStatus>(base, "/drive/api/music", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ playlistId, name }),
+    }),
+  setEnding: (base: string, ending: DriveEnding) =>
+    request<DriveMusicStatus>(base, "/drive/api/music", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ending }),
+    }),
+  stopMusic: (base: string) =>
+    request<DriveMusicStatus>(base, "/drive/api/music", { method: "DELETE" }),
+};
+
+/** The backend's own message for a failed call, or the best we can say. */
+export function errorText(res: ApiResult): string {
+  const body = res.body as { error?: string } | string | null;
+  if (body && typeof body === "object" && body.error) return body.error;
+  return res.error ?? `HTTP ${res.status}`;
+}
 
 /** Spotify's page where users remove an app's access to their account. */
 export const SPOTIFY_MANAGE_APPS_URL = "https://www.spotify.com/account/apps/";

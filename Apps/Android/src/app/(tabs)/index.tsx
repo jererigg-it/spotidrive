@@ -13,6 +13,7 @@ import {
   colors,
   styles,
 } from "@/components/ui";
+import { DriveMusic } from "@/components/DriveMusic";
 import {
   formatSeconds,
   google,
@@ -208,6 +209,8 @@ export default function DriveScreen() {
         <ResponseView label="GET trip/latest" result={tripResult} />
         <ResponseView label="GET trip/latest/budget" result={budgetResult} />
       </Section>
+
+      <DriveMusic />
     </ScrollView>
   );
 }

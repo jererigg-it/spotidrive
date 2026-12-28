@@ -6,6 +6,8 @@ import { Image, Linking, Pressable, ScrollView, Text, View } from "react-native"
 import { Button, Field, Note, ResponseView, Section, colors, styles } from "@/components/ui";
 import {
   SPOTIFY_MANAGE_APPS_URL,
+  drive,
+  errorText,
   formatSeconds,
   spotify,
   spotifyWebUrl,
@@ -68,10 +70,7 @@ export default function SpotifyScreen() {
       if (res.ok) {
         showToast({ text: `Added to queue: ${hit.name}`, ok: true });
       } else {
-        const body = res.body as { error?: string } | string | null;
-        const why =
-          typeof body === "object" && body?.error ? body.error : res.error ?? `HTTP ${res.status}`;
-        showToast({ text: `Couldn't queue: ${why}`, ok: false });
+        showToast({ text: `Couldn't queue: ${errorText(res)}`, ok: false });
       }
     } finally {
       setQueuing(null);
@@ -83,6 +82,17 @@ export default function SpotifyScreen() {
     setShowAll(false);
     setTracks(null);
     run("tracks", async () => setTracks(await spotify.playlistTracks(baseUrl, p.id)));
+  }
+
+  function startDriveMusic(p: PlaylistSummary) {
+    run("drive", async () => {
+      const res = await drive.startMusic(baseUrl, p.id, p.name);
+      showToast(
+        res.ok
+          ? { text: "Drive music is on. Keep Spotify playing.", ok: true }
+          : { text: `Couldn't start: ${errorText(res)}`, ok: false },
+      );
+    });
   }
 
   function disconnect() {
@@ -164,6 +174,13 @@ export default function SpotifyScreen() {
             <Note>
               {trackList.length} playable tracks · {formatSeconds(totalSeconds)} in total
             </Note>
+          )}
+          {trackList.length > 0 && (
+            <Button
+              title="Use for this drive"
+              onPress={() => startDriveMusic(picked)}
+              busy={busy === "drive"}
+            />
           )}
           {shownTracks.map((t, i) => (
             <TrackRow

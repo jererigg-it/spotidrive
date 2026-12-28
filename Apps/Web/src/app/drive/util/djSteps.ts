@@ -1,0 +1,299 @@
+// The DJ's timing rules: when to queue, when to wait, when to pause.
+// Everything outside (Spotify, Google, the picker) is passed in as `deps`, so
+// tests can run a whole drive with fakes. The real ones are wired up in dj.ts.
+import type { Song } from "./songPicker";
+
+/** Choose the next song this long before the current one ends. */
+const LEAD_MS = 15_000;
+/** Longest sleep, so skips and new trips are noticed. */
+const MAX_WAIT_MS = 30_000;
+/** Close to arriving: ask Google directly and check more often. */
+const NEARLY_THERE_MS = 120_000;
+const NEARLY_THERE_WAIT_MS = 15_000;
+/** Pause a touch before the song ends, so the next one isn't heard. */
+const PAUSE_EARLY_MS = 500;
+
+/**
+ * What to do once our last song is over. All four are here so Jerry can compare
+ * them on real drives; the plan is to keep one and delete the rest.
+ */
+export const ENDINGS = [
+  "pause", // stop after our last song, even if still driving
+  "continue", // never pause: Spotify carries on with its own songs
+  "arrive", // pause once arrived, when the song then playing ends
+  "arrive-quick", // the same, but cut off a Spotify song that has only just begun
+] as const;
+export type Ending = (typeof ENDINGS)[number];
+export const DEFAULT_ENDING: Ending = "arrive";
+
+/** "arrive-quick" cuts off a song that was less than this far in on arrival. */
+const JUST_BEGUN_MS = 30_000;
+
+export type Playing = {
+  isPlaying: boolean;
+  /** null for adverts and anything else without a length. */
+  song: { uri: string; leftMs: number; playedMs: number } | null;
+} | null; // null = Spotify has nothing playing
+
+/** null = there's no trip worth following any more. */
+export type Drive = {
+  arrived: boolean;
+  remainingMs: number | null;
+  /** When Google says the drive ended (epoch ms), if it has. */
+  arrivedAt?: number;
+  tripId?: string;
+} | null;
+
+/**
+ * One line of the drive log. Times and counts only: Spotify's terms don't allow
+ * saving its data, so no song names or ids may go in here.
+ */
+export type LogEvent =
+  | { kind: "song"; ours: boolean; endsAt: number }
+  | { kind: "queued"; number: number; driveLeftMs: number | null; songLeftMs: number }
+  | { kind: "nothing fits"; driveLeftMs: number | null; songLeftMs: number }
+  | { kind: "arrived"; arrivedAt: number; tripId?: string }
+  | { kind: "paused"; duringOurs: boolean; arrived: boolean };
+
+export type DjSong = Song & { name: string };
+
+export type Deps = {
+  playing(): Promise<Playing>;
+  /** `fresh` asks Google now; otherwise the last stored reading is used. */
+  drive(fresh: boolean): Promise<Drive>;
+  queue(uri: string): Promise<void>;
+  pause(): Promise<void>;
+  pick(gapMs: number, pool: DjSong[], played: string[]): DjSong | null;
+  now(): number;
+  log(event: LogEvent): void;
+};
+
+export type DjState = {
+  pool: DjSong[];
+  played: string[];
+  /** The song that was playing when we queued one, so we queue once per song. */
+  queuedDuring: { uri: string; leftMs: number } | null;
+  next: DjSong | null;
+  songsQueued: number;
+  remainingMs: number | null;
+  pauseNext: boolean;
+  ending: Ending;
+  /** The music is over; only waiting to see when the drive ends. */
+  musicOver: boolean;
+  /** Uris we queued, to tell our songs from Spotify's own. */
+  ours: Set<string>;
+  /** The song playing at the last look, and when it should end. */
+  current: { uri: string; ours: boolean; endsAt: number } | null;
+  /** The latest of our songs: when it ended (or will), and if it was cut short. */
+  lastOurs: { endsAt: number; cutShort: boolean } | null;
+  arrivedAt: number | null;
+  saidNothingFits: boolean;
+  /** One line for the app's screen. */
+  note: string;
+};
+
+export type Step = { stop: string } | { waitMs: number };
+
+export function newState(
+  pool: DjSong[],
+  before?: DjState,
+  ending: Ending = DEFAULT_ENDING,
+): DjState {
+  return {
+    pool,
+    // Starting again during the same song must not queue a second one.
+    played: before?.played ?? [],
+    queuedDuring: before?.queuedDuring ?? null,
+    next: null,
+    songsQueued: 0,
+    remainingMs: null,
+    pauseNext: false,
+    ending,
+    musicOver: false,
+    ours: before?.ours ?? new Set(),
+    current: null,
+    lastOurs: null,
+    arrivedAt: null,
+    saidNothingFits: false,
+    note: "Starting…",
+  };
+}
+
+/** Remembers when songs start and end, for the drive log. */
+function watchSong(s: DjState, d: Deps, uri: string, leftMs: number) {
+  const ours = s.ours.has(uri);
+  const endsAt = d.now() + leftMs;
+  if (s.current?.uri !== uri) {
+    noteCutShort(s, d.now());
+    s.saidNothingFits = false;
+    d.log({ kind: "song", ours, endsAt });
+  }
+  s.current = { uri, ours, endsAt };
+  if (ours) s.lastOurs = { endsAt, cutShort: false };
+}
+
+/** If our song should still be playing but isn't, it was skipped or paused. */
+function noteCutShort(s: DjState, now: number) {
+  if (s.current?.ours && s.lastOurs && now < s.lastOurs.endsAt - 5_000) {
+    s.lastOurs = { endsAt: now, cutShort: true };
+  }
+}
+
+/** How long after arriving our music ended (negative = before), if known. */
+export function endingOf(s: DjState): { lateMs: number; cutShort: boolean } | null {
+  if (s.arrivedAt === null || !s.lastOurs) return null;
+  return { lateMs: s.lastOurs.endsAt - s.arrivedAt, cutShort: s.lastOurs.cutShort };
+}
+
+/** The same, in words. */
+export function describeEnding(s: DjState): string | null {
+  const ending = endingOf(s);
+  if (!ending) return null;
+  if (ending.cutShort) return "The last song was skipped or paused, so the timing doesn't count";
+  const seconds = Math.round(Math.abs(ending.lateMs) / 1000);
+  if (seconds <= 5) return "The music ended right as you arrived";
+  return `The music ended ${seconds} s ${ending.lateMs > 0 ? "after" : "before"} you arrived`;
+}
+
+/** True when the queue call certainly failed, as opposed to timing out. */
+function definitelyFailed(e: unknown): boolean {
+  return typeof (e as { status?: unknown })?.status === "number";
+}
+
+/** One look at the music and the drive. Says how long to sleep, or to stop. */
+export async function step(
+  s: DjState,
+  d: Deps,
+  stillWanted: () => boolean = () => true,
+): Promise<Step> {
+  if (s.pauseNext) {
+    s.pauseNext = false;
+    const arrived = s.arrivedAt !== null;
+    let failed = "";
+    try {
+      await d.pause();
+      d.log({ kind: "paused", duringOurs: s.current?.ours ?? false, arrived });
+    } catch {
+      failed = " (couldn't pause Spotify)";
+    }
+    if (arrived) return { stop: "You've arrived" + failed };
+    // Paused before arriving: stay on, so the log knows how early it was.
+    s.musicOver = true;
+    s.note = "The music has finished" + failed;
+    return { waitMs: NEARLY_THERE_WAIT_MS };
+  }
+
+  const nearlyThere = s.remainingMs !== null && s.remainingMs < NEARLY_THERE_MS;
+  const longest = nearlyThere ? NEARLY_THERE_WAIT_MS : MAX_WAIT_MS;
+  let drive = await d.drive(nearlyThere);
+  if (!drive) return { stop: "The trip has ended" };
+  s.remainingMs = drive.remainingMs;
+  if (!drive.arrived) {
+    s.arrivedAt = null; // a newer trip may have taken over
+  } else if (s.arrivedAt === null) {
+    s.arrivedAt = drive.arrivedAt ?? d.now();
+    d.log({ kind: "arrived", arrivedAt: s.arrivedAt, tripId: drive.tripId });
+  }
+
+  if (s.musicOver) return drive.arrived ? { stop: "You've arrived" } : { waitMs: longest };
+
+  const playing = await d.playing();
+  if (!playing?.isPlaying) {
+    if (drive.arrived) {
+      noteCutShort(s, d.now());
+      return { stop: "You've arrived" };
+    }
+    s.note = "Waiting: press play in Spotify";
+    return { waitMs: NEARLY_THERE_WAIT_MS };
+  }
+  if (!playing.song) {
+    s.note = "Waiting for the next song";
+    return { waitMs: 10_000 };
+  }
+
+  const { uri, leftMs } = playing.song;
+  watchSong(s, d, uri, leftMs);
+  if (s.played.at(-1) !== uri && s.queuedDuring?.uri !== uri) s.played.push(uri);
+
+  // Has the song changed (or started again) since we queued one?
+  const during = s.queuedDuring;
+  if (during && (during.uri !== uri || leftMs > during.leftMs + 10_000)) {
+    s.queuedDuring = null;
+    s.next = null;
+  }
+
+  if (drive.arrived) {
+    if (s.ending === "continue") {
+      // Nothing left to do, unless a song of ours is still waiting to play.
+      if (!s.queuedDuring) return { stop: "You've arrived" };
+      s.note = "Arrived: one more song is queued";
+      return { waitMs: Math.min(leftMs + 1_500, longest) };
+    }
+    const sinceArriving = d.now() - (s.arrivedAt ?? d.now());
+    const playedOnArrival = playing.song.playedMs - sinceArriving; // negative: began afterwards
+    if (s.ending === "arrive-quick" && !s.current?.ours && playedOnArrival < JUST_BEGUN_MS) {
+      s.pauseNext = true;
+      return { waitMs: 0 };
+    }
+    s.note = "Arrived: pausing when this song ends";
+    if (leftMs <= 12_000) {
+      s.pauseNext = true;
+      return { waitMs: Math.max(0, leftMs - PAUSE_EARLY_MS) };
+    }
+    return { waitMs: Math.min(leftMs - 8_000, MAX_WAIT_MS) };
+  }
+
+  if (s.queuedDuring) {
+    s.note = "Next song is queued";
+    return { waitMs: Math.min(leftMs + 1_500, longest) };
+  }
+  if (leftMs > LEAD_MS) {
+    s.note = "Playing";
+    return { waitMs: Math.min(Math.max(1_000, leftMs - LEAD_MS), longest) };
+  }
+
+  // The song is about to end: decide with the newest estimate there is.
+  if (!nearlyThere) {
+    drive = await d.drive(true);
+    if (!drive) return { stop: "The trip has ended" };
+    s.remainingMs = drive.remainingMs;
+  }
+  if (drive.arrived) return { waitMs: 0 };
+  if (!stillWanted()) return { stop: "Stopped" };
+
+  // No estimate yet (Maps hasn't started): the end is nowhere near.
+  const gapMs = drive.remainingMs === null ? Infinity : drive.remainingMs - leftMs;
+  const song = d.pick(gapMs, s.pool, s.played);
+  if (!song) {
+    s.note = "This is the last song for this drive";
+    if (!s.saidNothingFits) {
+      s.saidNothingFits = true;
+      d.log({ kind: "nothing fits", driveLeftMs: drive.remainingMs, songLeftMs: leftMs });
+    }
+    if (s.ending === "pause") {
+      if (leftMs <= 5_000) {
+        s.pauseNext = true;
+        return { waitMs: Math.max(0, leftMs - PAUSE_EARLY_MS) };
+      }
+      return { waitMs: Math.min(leftMs - 3_000, 5_000) };
+    }
+    // Ask again shortly: a new estimate may still make room for another.
+    return { waitMs: Math.min(leftMs + 1_500, 5_000) };
+  }
+
+  s.queuedDuring = { uri, leftMs };
+  s.ours.add(song.uri);
+  try {
+    await d.queue(song.uri);
+  } catch (e) {
+    // After a timeout it may have been queued, so don't risk adding it twice.
+    if (definitelyFailed(e)) s.queuedDuring = null;
+    throw e;
+  }
+  s.played.push(song.uri);
+  s.next = song;
+  s.songsQueued++;
+  d.log({ kind: "queued", number: s.songsQueued, driveLeftMs: drive.remainingMs, songLeftMs: leftMs });
+  s.note = "Next song is queued";
+  return { waitMs: Math.min(leftMs + 1_500, longest) };
+}
