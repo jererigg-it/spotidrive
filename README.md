@@ -1,0 +1,90 @@
+# SpotiDrive
+
+**Music that ends when your drive does.** SpotiDrive is an Android app that follows your trip in Google Maps and queues songs from a Spotify playlist, so the last one finishes about when you arrive.
+
+_In development. The name is a working title, and there is no public release yet._
+
+## How it works
+
+1. You pick a destination in the app, or share a place to it from Google Maps.
+2. Google Maps does the navigating, while the server follows how much of the drive is left.
+3. You pick a playlist. Shortly before each song ends, the server chooses the next one and adds it to your Spotify queue.
+4. Near the end of the drive, it picks songs whose lengths add up to the time left.
+
+```mermaid
+flowchart LR
+  App["Android app"] -->|start trip, pick playlist| Server["Next.js server"]
+  App -->|opens| Maps["Google Maps"]
+  Maps -->|trip progress| Google["Navigation Connect API"]
+  Google -->|time left| Server
+  Server -->|queue, pause| Spotify["Spotify Web API"]
+```
+
+The app is only a remote control. The server keeps the trip and the music going, so nothing is lost when Android closes the app in the background.
+
+## Choosing the songs
+
+Spotify's API can add a song to the queue but not remove one. If traffic changes, a queue filled at the start of the drive can't be corrected, so the app works like this:
+
+- **It queues one song at a time,** using the newest time estimate for each choice.
+- **It shuffles for most of the drive.** When about two or three songs are left, it compares every ending of up to three songs and queues the first song of the best one.
+- **It aims to finish on arrival,** and prefers finishing slightly late to slightly early.
+
+In 500 simulated 30-minute drives, the music usually ended between 4 seconds before and 9 seconds after arriving, as long as the time estimate was right. Replaying the timings of a real drive, where the estimate ran long, it ended about 50 seconds late.
+
+The logic is in [`songPicker.ts`](Apps/Web/src/app/drive/util/songPicker.ts) (which song) and [`djSteps.ts`](Apps/Web/src/app/drive/util/djSteps.ts) (when to queue, wait or pause).
+
+## Where it stands
+
+| Feature | State |
+|---|---|
+| Follow a drive's remaining time | Tested on a real drive |
+| Browse playlists, search and queue songs | Tested on a phone |
+| Choose songs to fit the drive | Tested in simulated drives |
+| Queue and pause automatically | Built, not yet run with real playback |
+| Android Auto | Not working yet: trips started with it connected aren't tracked |
+
+## Built with
+
+- **App:** TypeScript, React Native, Expo
+- **Server:** TypeScript, Next.js route handlers
+- **APIs:** Google Navigation Connect, Spotify Web API
+- **Tests:** Node's built-in test runner, with a pretend Spotify, Google and clock to run whole drives in milliseconds
+
+## Project layout
+
+| Folder | What's in it |
+|---|---|
+| [`Apps/Android`](Apps/Android) | The phone app |
+| [`Apps/Web/src/app/google`](Apps/Web/src/app/google) | Creating and following trips |
+| [`Apps/Web/src/app/spotify`](Apps/Web/src/app/spotify) | Spotify login, playlists, search and playback |
+| [`Apps/Web/src/app/drive`](Apps/Web/src/app/drive) | Matching the music to the drive |
+| [`PROGRESS.md`](PROGRESS.md) | Development log |
+
+## Running it
+
+You need Node 24, an Android development setup, Spotify Premium, and your own Spotify and Google Cloud credentials. Google also has to approve an app before it can use Navigation Connect.
+
+1. Copy `.env.example` to `.env.local` in both `Apps/Web` and `Apps/Android`, and fill them in.
+2. Create `Apps/Web/secret/details.ts`, which Git ignores:
+
+   ```ts
+   export const clientID = process.env.SPOTIFY_CLIENT_ID!;
+   export const clientSecret = process.env.SPOTIFY_CLIENT_SECRET!;
+   export const redirectLink = process.env.SPOTIFY_REDIRECT_URI!;
+   ```
+
+3. Run `npm install` in both folders.
+4. Start the server from `Apps/Web`: `npx next dev -H 0.0.0.0 -p 3000`
+5. Log in to Spotify once, at `http://127.0.0.1:3000/spotify/api/login`.
+6. Install the app from `Apps/Android`: `npx expo run:android`
+
+Run the tests from `Apps/Web` with `npm run test:google`.
+
+## About the project
+
+I'm Jerry, a software development student at SAIT. SpotiDrive is how I'm learning TypeScript, React and Next.js, coming from Java.
+
+I came up with the idea, make the product decisions, test it on real drives, and wrote much of the Spotify side. I build it with Claude, an AI coding assistant, which writes a lot of the code and explains it as we go.
+
+SpotiDrive isn't affiliated with or endorsed by Spotify or Google.
