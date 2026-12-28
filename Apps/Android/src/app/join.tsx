@@ -1,6 +1,7 @@
 // The only screen a signed-out phone sees: enter an invite code once.
 import { useState } from "react";
 import { ScrollView } from "react-native";
+import { Agreement } from "@/components/Agreement";
 import { Button, Field, Note, Section, styles } from "@/components/ui";
 import { DEFAULT_URL, useSettings } from "@/lib/settings";
 
@@ -42,6 +43,7 @@ export default function JoinScreen() {
           returnKeyType="go"
           onSubmitEditing={submit}
         />
+        <Agreement />
         <Button title="Join" onPress={submit} busy={busy} disabled={!url.trim() || !code.trim()} />
         {problem && <Note>{problem}</Note>}
       </Section>

@@ -1,8 +1,8 @@
 # SpotiDrive
 
-**Music that ends when your drive does.** SpotiDrive is an Android app that follows your trip in Google Maps and queues songs from a Spotify playlist, so the last one finishes about when you arrive.
+**Music that ends when your trip does.** SpotiDrive is an Android app that follows your drive, walk, bike ride or bus journey and queues songs from a Spotify playlist, so the last one finishes about when you arrive.
 
-_In development. The name is a working title, and there is no public release yet._
+_In development, with no public release yet. SpotiDrive is the project's working title; the app itself currently shows the name "Placeholder" until a final one is chosen._
 
 ## How it works
 
@@ -15,12 +15,24 @@ _In development. The name is a working title, and there is no public release yet
 flowchart LR
   App["Android app"] -->|start trip, pick playlist| Server["Next.js server"]
   App -->|opens| Maps["Google Maps"]
-  Maps -->|trip progress| Google["Navigation Connect API"]
+  Maps -->|drive progress| Google["Navigation Connect API"]
   Google -->|time left| Server
+  App -->|location, when not driving| Server
+  Server <-->|time left from here| Routes["Google Routes API"]
   Server -->|queue, pause| Spotify["Spotify Web API"]
 ```
 
-The app is only a remote control. The server keeps the trip and the music going, so nothing is lost when Android closes the app, and the phone does no work for it while Maps is in front.
+The app is only a remote control. The server keeps the trip and the music going, so on a drive nothing is lost when Android closes the app, and the phone does no work for it while Maps is in front. On other trips, the phone only sends its location.
+
+## Walking, cycling and transit
+
+Google's Navigation Connect only reports on driving. For the other three, the phone sends its location to the server during the trip, and the server asks Google's Routes API for the time left about once a minute.
+
+- **Buses and trains need more care.** Asking for a route from a moving bus gets "get off and wait for the next one", so the server keeps to the timetable of the ride you're on. It moves the arrival back if the bus is running late, and plans again if you miss it.
+- **Losing signal is fine.** The time left keeps counting down until the phone is heard from again.
+- **Your location isn't saved.** The server only holds it in memory. The app asks for location "while using the app", and shows a notification while it's shared.
+
+The logic is in [`routePlan.ts`](Apps/Web/src/app/google/util/routePlan.ts) (reading a route) and [`liveTrip.ts`](Apps/Web/src/app/google/util/liveTrip.ts) (following it).
 
 ## Choosing the songs
 
@@ -41,6 +53,7 @@ The logic is in [`songPicker.ts`](Apps/Web/src/app/drive/util/songPicker.ts) (wh
 | Feature | State |
 |---|---|
 | Follow a drive's remaining time | Tested on a real drive |
+| Follow a walk, bike ride or transit trip | Tested on a phone with simulated locations and real Google routes, not yet on a real trip |
 | Browse playlists, search and queue songs | Tested on a phone |
 | Choose how to use a playlist, and see what fits the drive | Tested on a phone |
 | Choose songs to fit the drive | Tested in simulated drives |
@@ -59,7 +72,7 @@ The server stores only hashes of codes and keys, and encrypts the Spotify logins
 
 - **App:** TypeScript, React Native, Expo
 - **Server:** TypeScript, Next.js route handlers, SQLite
-- **APIs:** Google Navigation Connect, Spotify Web API
+- **APIs:** Google Navigation Connect and Routes, Spotify Web API
 - **Tests:** Node's built-in test runner, with a pretend Spotify, Google and clock to run whole drives in milliseconds
 
 ## Project layout
@@ -94,6 +107,14 @@ You need Node 24, an Android development setup, Spotify Premium, and your own Sp
 After that, `npx expo start --dev-client` is enough unless something native changes. Adding `--no-dev --minify` makes the app faster, which helps on older phones.
 
 Run the tests from `Apps/Web` with `npm run test:google`.
+
+To put the server online for testers, run a production build (never `next dev`) and give it an HTTPS address. Tailscale Funnel does that for a server on your own machine:
+
+```
+npx next build
+npx next start -p 3000
+tailscale funnel --bg 3000
+```
 
 ## About the project
 

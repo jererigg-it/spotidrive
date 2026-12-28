@@ -1,67 +1,98 @@
-# SpotiDrive Privacy Policy
+# Placeholder Privacy Policy
 
-_Effective: 23 November 2026_
+_Effective: 28 December 2026_
 
-SpotiDrive is a personal, non-commercial project. It builds a Spotify playlist that fits the time left on a drive. This policy explains what data SpotiDrive uses, why, and what happens to it.
+Placeholder is a personal, non-commercial Android app. It follows your trip and picks Spotify songs so the music ends about when you arrive. It is in a small, invitation-only test.
 
-## Who runs SpotiDrive
+"Placeholder" is a temporary name. The app was previously called **SpotiDrive**, and some Google and Spotify screens may still show that name. This policy covers both.
 
-SpotiDrive is developed and operated by an individual developer as a personal project. It is not a company and does not sell any product or service.
+This policy explains what data the app uses, why, and what happens to it.
+
+## Who runs it
+
+Placeholder is developed and run by an individual developer. It is not a company and does not sell anything.
 
 Contact: **jererigg@gmail.com**
 
-## What data SpotiDrive collects
+## What data the app collects
 
-### From you, in the SpotiDrive app
-- **Your destination:** the address, place or coordinates you enter before starting a drive.
+### From you
+- **Your name or nickname**, which the developer enters when inviting you.
+- **Your destination:** the address, place or coordinates you enter or share when starting a trip.
+- **How you're travelling:** driving, walking, cycling or transit.
+- **Your music choices for a trip:** the playlist, songs and favourites you pick, and how you want the music to end.
 
-### From Google Maps, with your permission
-When you start a drive from SpotiDrive, Google Maps asks whether you want to share trip data with SpotiDrive. If you allow it, SpotiDrive receives and stores:
+### Your location: walking, cycling and transit trips only
+From when you start one of these trips until you arrive or end it, the app sends your phone's precise location to the server a few times a minute. **This continues while the app is in the background or the screen is off.** Android shows a notification the whole time.
+
+The server holds your latest position, and one or two earlier ones from the same trip, in memory to work out the time left. It doesn't save them to disk, and forgets them when you arrive or end the trip.
+
+You can refuse or withdraw location access at any time in Android's settings. Driving trips still work without it.
+
+### From Google Maps, with your permission: driving trips only
+Google Maps asks whether you want to share trip data with the app. If you allow it, the server receives and stores:
 - the trip's status (for example, in progress or arrived)
 - the remaining driving time and distance
 - the estimated arrival time
-- timestamps for each update
+- the time of each update
 
-Google Maps can also make your live location available to SpotiDrive. **SpotiDrive does not store your location.** It only keeps the time and distance values listed above.
-
-You can decline sharing in Google Maps. If you do, SpotiDrive won't receive trip updates and can't size the playlist to your drive.
+Google Maps can also make your live location available to the app. **The app does not request or store it.** If you decline sharing, the app can't fit the music to your drive.
 
 ### From Spotify, with your permission
-If you sign in with Spotify, SpotiDrive uses the access you grant to:
-- read what is currently playing
-- search for tracks
-- add tracks to your queue
+If you connect Spotify, the app uses the access you grant to:
+- read what is playing
+- show your playlists and their songs
+- search for songs
+- add songs to your queue, and pause the music
 
-SpotiDrive doesn't store your Spotify password.
+The app never sees your Spotify password. The access Spotify grants is stored encrypted on the server. Playlists and songs are only held temporarily while they're in use, and are not added to the database.
 
-## How SpotiDrive uses your data
+### Records the server keeps
+- **Trips:** the destination, how you travelled, when it started and how it ended. Driving trips also include the Google Maps updates listed above.
+- **Music timing logs:** when songs were queued and ended, how many there were, and when you arrived. They contain no song names and no locations.
+- **Your sign-in:** a scrambled (hashed) copy of your phone's key, which can't be used to sign in.
 
-The data is used **only** to:
-- work out how much driving time is left
-- build a playlist that fits that time
+## Cookies
 
-SpotiDrive doesn't use your data for advertising, profiling or any other purpose.
+The app and its server don't use cookies, advertising or analytics, and don't let anyone else place cookies. When you connect Spotify or open Google Maps, those services may use their own cookies under their own policies, and you can manage them in your browser or in those services' settings.
+
+## How the data is used
+
+Only to:
+- work out how much of your trip is left
+- choose, queue and pause music to fit it
+- check afterwards how well the timing worked, and fix problems
+
+It isn't used for advertising, profiling or anything else.
 
 ## Sharing
 
-SpotiDrive **does not sell, rent or share** your data with anyone. Data is sent only to:
-- **Google:** to start and follow the navigation trip you asked for
-- **Spotify:** to search for tracks and control playback, as you requested
+The app **does not sell or rent** your data. Data is sent only to:
+- **Google:** to start and follow your trip. On walking, cycling and transit trips this includes your location and destination, sent about once a minute without your name.
+- **Spotify:** to show your playlists, search for songs and control playback, as you ask.
 
-Google's and Spotify's own privacy policies apply to the data they process.
+The connection to the server is provided by **Tailscale**, which carries the traffic in encrypted form.
 
-## Storage and retention
+The app includes Google Maps features and content. Your use of them is subject to the [Google Maps/Google Earth Additional Terms of Service](https://maps.google.com/help/terms_maps/) and the [Google Privacy Policy](https://policies.google.com/privacy). Spotify handles data under the [Spotify Privacy Policy](https://www.spotify.com/legal/privacy-policy/).
 
-Trip data is stored on the developer's own computer, not on a public server or cloud database. Each trip's record is kept only as long as it is needed for testing and development, and is deleted when no longer needed. You can ask for your trip data to be deleted at any time using the contact address above.
+## Where data is kept, and for how long
+
+Data is stored on the developer's own computer, not with a cloud hosting company.
+
+- **Spotify access** is deleted as soon as you tap **Disconnect Spotify** in the app's settings. To remove the app's permission completely, also remove it on [Spotify's apps page](https://www.spotify.com/account/apps/).
+- **Everything else** is kept while you're a tester, and deleted when the test ends.
+- **You can ask at any time** to see your data, correct it or have it all deleted, using the contact address above. Deletion requests are completed within 5 days.
+
+Signing out of the app does not delete your data.
 
 ## Security
 
-Credentials used to talk to Google and Spotify are kept on the server side and never sent to the app. Reasonable steps are taken to protect stored data, but no system is completely secure.
+Connections to the server are encrypted. Each phone has its own key, which can be cancelled if the phone is lost, and one tester can't see another's data. The app's own Google and Spotify credentials stay on the server. No system is completely secure, but if something goes wrong that affects your data, you'll be told.
 
 ## Children
 
-SpotiDrive is not intended for anyone under 16.
+The app is not for anyone under 16.
 
 ## Changes to this policy
 
-If this policy changes, the updated version will be posted at this address with a new effective date.
+Updated versions are posted at this address with a new effective date. If a change affects how your data is used, you'll be told before it applies.

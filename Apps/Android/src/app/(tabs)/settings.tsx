@@ -2,9 +2,11 @@
 // the server's address.
 import { useState } from "react";
 import { Linking, ScrollView } from "react-native";
+import { PRIVACY_URL } from "@/components/Agreement";
 import { Button, Field, Note, Row, Section, styles } from "@/components/ui";
 import { SPOTIFY_MANAGE_APPS_URL, account, errorText, spotify } from "@/lib/api";
 import { ANDROID_PACKAGE, builtPackage } from "@/lib/maps";
+import { APP_NAME } from "@/lib/appName";
 import { useSettings, useSpotifyCheck } from "@/lib/settings";
 
 export default function SettingsScreen() {
@@ -43,6 +45,7 @@ export default function SettingsScreen() {
       <Section title="Account">
         <Row label="Signed in as" value={name} />
         <Note>Signing out keeps your data on the server. You need a new invite code to come back.</Note>
+        <Button title="Privacy policy" onPress={() => Linking.openURL(PRIVACY_URL)} secondary />
         <Button title="Sign out of this phone" onPress={leave} busy={busy === "leave"} secondary />
       </Section>
 
@@ -52,7 +55,7 @@ export default function SettingsScreen() {
           <Row label="Status" value="Connected" />
           <Note>
             Disconnecting deletes your Spotify login from the server and stops the music. To remove
-            SpotiDrive&apos;s access completely, also remove it on Spotify&apos;s apps page.
+            {APP_NAME}&apos;s access completely, also remove it on Spotify&apos;s apps page.
           </Note>
           <Button title="Disconnect Spotify" onPress={disconnect} busy={busy === "disconnect"} secondary />
           <Button

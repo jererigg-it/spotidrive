@@ -1,0 +1,26 @@
+Setting up the Placeholder server on this PC
+============================================
+
+PRIVATE: this folder holds passwords and logins. Don't share it, and delete it
+from the USB stick once the server is running.
+
+1. Install these first, all with their normal options:
+     Node.js 24 (LTS)      https://nodejs.org
+     Tailscale             https://tailscale.com/download    (then sign in)
+     Google Cloud CLI      https://cloud.google.com/sdk/docs/install
+   Restart the PC afterwards.
+
+2. On your laptop, stop the old server: press Ctrl+C in its terminal, then run
+     & "C:\Program Files\Tailscale\tailscale.exe" funnel reset
+   Only one server should run at a time.
+
+3. Double-click "Set up server.cmd" in this folder and choose Yes.
+   It asks you to sign in to Google in the browser. Use the account that owns
+   the Google Cloud project. Tailscale may also ask you to approve Funnel.
+
+4. When it finishes, it shows the new public address. Send that to Claude so
+   the phone app can be rebuilt with it.
+
+Everything is installed in C:\PlaceholderServer. The log is server.log there.
+To add a tester, open PowerShell and run:
+     cd C:\PlaceholderServer; npm run users -- add TheirName
