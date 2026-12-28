@@ -1,6 +1,6 @@
 # Next session: Spotidrive (from session 5 onwards)
 
-_Prepared 4 Dec 2026 for Claude Code. Repo: `C:\Coding\SANDBOX\spotidrive` (remote `github.com/jererigg-it/spotidrive`, private). Branch: `dev-main`._
+_Prepared 4 Dec 2026 for Claude Code. Repo: `C:\Coding\SANDBOX\spotidrive` (remote `github.com/jererigg-it/spotidrive`, **public**: never write real addresses or trip details in any file). Branch: `dev-main`._
 
 ## 1. Read first
 - **`PROGRESS.md`** is the running log and the source of detail (build commands, env vars, past errors and fixes). Read it in full.
@@ -18,7 +18,7 @@ _Prepared 4 Dec 2026 for Claude Code. Repo: `C:\Coding\SANDBOX\spotidrive` (remo
 - **Update `PROGRESS.md` at the end of every session** (add a "Session N" section; keep "Next steps" current).
 
 ## 3. Where things stand (checked 4 Dec)
-- **Git:** sessions 3, 4 and 4b **are already committed and pushed**: `37023bed` (Expo shell), `aa834dcd` (poller), `06ca3e85` (Share to SpotiDrive). `git status` is clean and `dev-main` matches `origin/dev-main`. The "Nothing from this session is committed" line in `PROGRESS.md` → "Next steps" is out of date; correct it.
+- **Git:** sessions 3, 4 and 4b **are already committed and pushed**: `37023bed` (Expo shell), `aa834dcd` (poller), `7114159c` (Share to SpotiDrive). `git status` is clean and `dev-main` matches `origin/dev-main`. The "Nothing from this session is committed" line in `PROGRESS.md` → "Next steps" is out of date; correct it.
 - **Google half: built.** `POST /google/api/trip` (`{destination}`, `{placeId}` or `{shared}`), `GET /google/api/trip/{id|latest}`, `GET /google/api/trip/{id|latest}/budget` (the hook for Spotify). NavConnect verification is approved (trips return 201).
 - **Server-side poller:** 30 s while ENROUTE, unit-tested (24/24 tests), **never tested on a real moving trip**.
 - **Android app:** Expo SDK 58 dev build on Jerry's Galaxy A52s, package `com.jererigg.spotidrive`, personal debug keystore. Drive / Spotify / Settings tabs, plus Share-to-SpotiDrive from Google Maps (works).

@@ -170,7 +170,7 @@ So the app must be registered/verified in the Cloud Console before **any** trip 
 - Still to do on the Spotify side: route 2 `GET /spotify/api/playlists/[id]` (tracks via `/playlists/{id}/items`, paging, skip null/local/episodes, use `toTrackSummary`); tokens on the phone (depends on the backend-access decision); budget-fitting design.
 
 ## Session 6 (15–19 Dec): Spotify side finished (bar phone testing)
-- Session 5 work was committed as `d924c451`. Jerry re-checked all logged-in routes on the PC: all fine.
+- Session 5 work was committed as `c214829c`. Jerry re-checked all logged-in routes on the PC: all fine.
 - **Route 2** `GET /spotify/api/playlists/[id]` (new; Jerry wrote it, Claude added the id regex): validates a 22-char base-62 id → token → pages `/v1/playlists/{id}/items?limit=100` (cap 20 pages) → drops local files, null items and episodes → `TrackSummary[]`. New type `SpotifyPlaylistItem { is_local; item: SpotifyTrack | null | {type:"episode"} }`. Tested: own, collaborative and followed-by-others playlists work; bad id → 400.
 - **Finding:** followed playlists by other users ARE readable; Spotify-made playlists return **404**. So `/spotify/api/playlists` now filters `owner.id !== "spotify"` (plus >0 tracks) and no longer calls `/me` (Jerry's change).
 - **Logout** `POST /spotify/api/logout` (new, Claude at Jerry's request): deletes the token file and any Spotify cookies, 204. Spotify has no revoke API; the app links to spotify.com/account/apps.
@@ -179,7 +179,7 @@ So the app must be registered/verified in the Cloud Console before **any** trip 
 - **App** (`Apps/Android`): `api.ts` gains `playlistTracks`, `logout`, `spotifyWebUrl`, `SPOTIFY_MANAGE_APPS_URL`; Spotify tab rewritten: playlist picker → tracks (count, total length, first 100 listed, queue each), Open-in-Spotify links, Disconnect + Spotify apps page, "provided by Spotify" credit (Spotify logo still needed before any release).
 - Verified: web `tsc` + eslint on `spotify/**` clean; app `tsc` clean. App ESLint isn't installed (not added). Later, Jerry tested re-login (token file created), then the phone over adb reverse and over Tailscale on mobile data: playlists, show-all tracks, queue + banner and Now playing all work. Disconnect from the phone not yet confirmed.
 - App extras: Now playing parsed into name/artist/album; "Added to queue" toast + tap lock; playlists over 100 tracks get a "Show the other N tracks" button.
-- Jerry built and installed the development build on the A52 himself. Jerry committed the work (`db99508a`, `3f4917e2`).
+- Jerry built and installed the development build on the A52 himself. Jerry committed the work (`1aa93bfa`, `0a7219a0`).
 
 ## Session 7 (20 Dec UTC): proof-of-concept drive
 Backend + Metro on the PC, A52 on Tailscale over mobile data.
@@ -221,6 +221,7 @@ Backend + Metro on the PC, A52 on Tailscale over mobile data.
 - Known limits: something must already be playing in Spotify; if the music ends just before ARRIVED, one more full song plays before the pause (about a third of simulated drives end a few seconds early when aiming for on arrival); songs already in the user's own queue play first.
 
 ## Decisions (confirmed by Jerry, 23 Nov)
+- **The repo is public (28 Dec):** Jerry wants it for his portfolio. Never put real addresses, destinations or trip details in notes, tests or commits. Two addresses were scrubbed from the `dev-main` history before merging, so its commit ids from 26 Nov onwards changed.
 - **Who writes the code (28 Dec):** Claude, across the whole app. Jerry directs: he approves major decisions, gets the code explained, and has the first try at fixing anything that breaks. Replaces the hints-only rule for the Spotify code.
 - Android package: **`com.jererigg.spotidrive`**
 - Expo app: new, scaffolded in `Apps/Android`
@@ -269,7 +270,7 @@ Backend + Metro on the PC, A52 on Tailscale over mobile data.
    - Don't break Spotify's `127.0.0.1` redirect.
    - The Google endpoints have no auth. Acceptable for a LAN proof of concept, but note it.
 4. After approval: proof-of-concept drive. Create a trip, launch Maps, accept consent, drive, and confirm at least one ETA update is stored.
-5. Commit only when Jerry asks (branch `dev-main`). _(Stale: sessions 3, 4 and 4b are committed and pushed as `37023bed`, `aa834dcd`, `06ca3e85`; checked 4 Dec. See `NEXT_SESSION.md` for the current plan.)_
+5. Commit only when Jerry asks (branch `dev-main`). _(Stale: sessions 3, 4 and 4b are committed and pushed as `37023bed`, `aa834dcd`, `7114159c`; checked 4 Dec. See `NEXT_SESSION.md` for the current plan.)_
 
 ## Navigation Connect facts confirmed this session (docs, 23 Nov)
 - CreateTrip: `POST v1/projects/{project}/trips?tripId=<uuid>`, body `{ androidAppId, config }`. No destination field: the destination goes only in the launch URL.

@@ -104,8 +104,8 @@ A public release also needs the new name, Spotify's approval for more users, pro
 
 ## For anyone opening the code
 
-The repository is private. The latest work is on the `dev-main` branch. Don't make the repository public as it stands: an old commit contains a private address.
+The repository is public, as part of Jerry's portfolio. The latest work is on the `dev-main` branch. Keep real addresses, trip details and secrets out of it, notes included.
 
 - `Apps/Android`: the phone app (Expo and React Native).
 - `Apps/Web`: the server (Next.js), with a `google` half for trips and a `spotify` half for music.
-- `PROGRESS.md`: the detailed development log. It's internal and shouldn't be shared publicly.
+- `PROGRESS.md`: the detailed development log. It's written for development, not as an introduction.
