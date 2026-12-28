@@ -20,7 +20,7 @@ flowchart LR
   Server -->|queue, pause| Spotify["Spotify Web API"]
 ```
 
-The app is only a remote control. The server keeps the trip and the music going, so nothing is lost when Android closes the app in the background.
+The app is only a remote control. The server keeps the trip and the music going, so nothing is lost when Android closes the app, and the phone does no work for it while Maps is in front.
 
 ## Choosing the songs
 
@@ -30,6 +30,7 @@ Spotify's API can add a song to the queue but not remove one. If traffic changes
 - **It keeps favourites for the end.** Their length is set aside, and shuffled songs fill the time before them. If the drive gets longer, it adds a song before the last favourite; if it gets shorter, it plays as many favourites as fit.
 - **It gets exact near the end.** With about two or three songs left to fill, it compares every combination of up to three songs and queues the first song of the best one.
 - **It avoids finishing early.** It aims for just after you arrive, and up to a minute late is fine.
+- **It allows for crossfade.** Spotify doesn't tell apps about that setting, so the server learns it by measuring how much the last few songs overlapped.
 
 In 500 simulated 30-minute drives, the music always ended after arriving, usually by 2 to 18 seconds, as long as the time estimate was right. Replaying the timings of a real drive, where the estimate ran long, it ended about a minute late.
 
@@ -41,6 +42,7 @@ The logic is in [`songPicker.ts`](Apps/Web/src/app/drive/util/songPicker.ts) (wh
 |---|---|
 | Follow a drive's remaining time | Tested on a real drive |
 | Browse playlists, search and queue songs | Tested on a phone |
+| Choose how to use a playlist, and see what fits the drive | Tested on a phone |
 | Choose songs to fit the drive | Tested in simulated drives |
 | Queue songs automatically | Tested with real playback, while parked |
 | Pause on arrival, and end on favourites | Tested in simulated drives |
@@ -80,6 +82,8 @@ You need Node 24, an Android development setup, Spotify Premium, and your own Sp
 4. Start the server from `Apps/Web`: `npx next dev -H 0.0.0.0 -p 3000`
 5. Log in to Spotify once, at `http://127.0.0.1:3000/spotify/api/login`.
 6. Install the app from `Apps/Android`: `npx expo run:android`
+
+After that, `npx expo start --dev-client` is enough unless something native changes. Adding `--no-dev --minify` makes the app faster, which helps on older phones.
 
 Run the tests from `Apps/Web` with `npm run test:google`.
 
