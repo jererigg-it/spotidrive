@@ -12,7 +12,7 @@ _Prepared 4 Dec 2026 for Claude Code. Repo: `C:\Coding\SANDBOX\spotidrive` (remo
 - Windows + PowerShell; use `curl.exe`. Write JSON bodies to a file and use `--data-binary "@file"`.
 - **Ask before** installing anything, destructive git or cloud operations, IAM changes, paying for or submitting anything to Google, and opening firewall ports or exposing the PC to the internet.
 - **Never** print, paste or commit secrets, tokens or key files (`.env.local`, `Apps/Web/secret/`, `Apps/Web/TokenInfo.txt`, `*.keystore`). Redact `action_token=...` in any output.
-- **`Apps/Web/src/app/spotify/**` is Jerry's learning code: hints and reviews only, no finished code.** If the integration strictly needs a change there, say so and let Jerry write it.
+- **Claude may write any code, Spotify side included (Jerry, 28 Dec).** Get his approval before major decisions, explain the code as you go, and let him try fixing breakages first.
 - Tell Jerry about every new file you create, as you go and in your summary.
 - Commit only when Jerry asks.
 - **Update `PROGRESS.md` at the end of every session** (add a "Session N" section; keep "Next steps" current).
@@ -57,7 +57,7 @@ The phone needs the backend during a drive for the Spotify side. Lay out the opt
 - **Hosting** (e.g. Vercel, Cloud Run): always on, but needs a service-account credential strategy (no key files: use workload identity where possible), a real database instead of `data/trips/*.json`, and the in-process poller won't survive serverless; it would need a scheduler/cron or a long-running host.
 - Whatever is chosen, **add auth to the Google endpoints** before they're reachable from the internet (a shared secret header from the app is enough for the PoC), and check the Spotify redirect URI still works.
 
-### 5.4 Spotify tokens on the phone (Jerry's area: hints only)
+### 5.4 Spotify tokens on the phone (done 19 Dec)
 Problem: tokens sit in httpOnly cookies in the PC browser, so phone calls to `/spotify/api/*` get no token (400).
 Hints to give, not code:
 - The phone has its own cookie jar; it never sees the PC browser's cookies.
@@ -65,9 +65,9 @@ Hints to give, not code:
 - Spotify only allows loopback IPs or HTTPS redirect URIs, so the choice in 5.3 affects this.
 - Let Jerry pick and write it; review his code afterwards.
 
-### 5.5 Design the playlist budget-fitting (design with Jerry, he implements)
+### 5.5 Design the playlist budget-fitting (agree the design with Jerry, Claude implements)
 Input: `remainingSeconds` from `/google/api/trip/latest/budget`. Output: tracks queued so music ends near arrival.
-Points to design together (hints and questions, not code):
+Points to design together (Jerry approves before any code):
 - Candidate pool: search results (dev-mode limit 10 per call), the user's saved tracks or a chosen playlist. Recommendations API is likely unavailable for new apps.
 - Fitting: a subset-sum / knapsack style problem on `duration_ms`; a greedy approach is probably fine to start. Decide the tolerance (e.g. finish within ±60 s of arrival).
 - Re-fitting: the ETA changes during the drive. Decide when to re-plan (every update, or only when drift exceeds a threshold) and that already-queued tracks can't be un-queued via the API.

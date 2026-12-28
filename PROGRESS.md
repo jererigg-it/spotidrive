@@ -8,7 +8,7 @@ _Last updated 23 Nov 2026 (end of session 1). For the next Claude Code session._
   - PowerShell, and use `curl.exe`.
   - Ask before installs, destructive git/cloud operations, IAM changes, or submitting anything to Google.
   - Never print or commit secrets.
-  - Jerry owns `Apps/Web/src/app/spotify/**`: give hints there, not code.
+  - **Claude may write any code, Spotify side included (Jerry, 28 Dec).** Get his approval before major decisions, explain the code as you go, and let him try fixing breakages first.
 - Jerry wants to be **told about every new file** you create. List them as you go and in your summary.
 - Keep this file up to date as you work.
 
@@ -182,7 +182,7 @@ So the app must be registered/verified in the Cloud Console before **any** trip 
 - Jerry built and installed the development build on the A52 himself. Jerry committed the work (`db99508a`, `3f4917e2`).
 
 ## Session 7 (20 Dec UTC): proof-of-concept drive
-Backend + Metro on the PC, A52 on Tailscale over mobile data, destination [address removed].
+Backend + Metro on the PC, A52 on Tailscale over mobile data.
 - **With Android Auto connected, the trip never linked.** Trips `7c0bd6bd` and `a16fcafb` stayed `NEW` (no readings over 20 min of polls, no errors). Android also killed and restarted SpotiDrive in the background (Metro showed a second `initial=true` launch), so the app lost the current trip.
 - **Phone only (Android Auto disconnected), trip `42505493` linked** (Maps showed the SpotiDrive link). Created 03:26:48Z, first reading 71 s later, `ARRIVED` at 03:45:26Z. 19 stored readings:
   - Google refreshes the estimate about once a minute (plus off-cycle updates at a reroute and at arrival). We poll every 30 s and store only new estimates, so readings sit ~61 s apart; we saw each one 1–29 s after Google made it.
@@ -190,9 +190,38 @@ Backend + Metro on the PC, A52 on Tailscale over mobile data, destination [addre
   - Drive ≈ 9.5 min against a 607–614 s estimate at departure: accurate. Near the end the estimate ran 1–2 min long (194 s held for a minute at a stop, then 194 → 52 s in one reading); arrival recorded at 28 m out with 0 s left.
   - Not confirmed: the poller's "stopped" log line (the terminal had closed before the review). The trip file's `lastState` is `ARRIVED`, which the poll policy treats as terminal.
 - **What this means for budgeting:** plan from `remainingSeconds`, never a fixed ETA (it slides while parked); re-plan on each new reading; expect ~60 s granularity and sudden drops near the end, so keep a small buffer rather than filling to the second.
-- Follow-ups: (1) Android Auto: test starting the trip linked on the phone first, then plugging in; if it still breaks, try a native launcher with `setPackage` + `pendingIntent` as in Google's sample. (2) Drive tab now always follows the newest trip (Jerry's decision, 21 Dec): checks `trip/latest` when the tab is shown, on return to the foreground and after creating a trip, and turns auto-refresh on if that trip is live (NEW/ENROUTE/SUSPENDED, under 12 h old). **Written and type-checked, not yet tested on the phone.** (3) Stale trip files `7c0bd6bd`, `a16fcafb` deleted (Jerry's OK). (4) Shared secret on the Google endpoints. (5) Then budgeting design.
+- Follow-ups: (1) Android Auto: test starting the trip linked on the phone first, then plugging in; if it still breaks, try a native launcher with `setPackage` + `pendingIntent` as in Google's sample. (2) Drive tab now always follows the newest trip (Jerry's decision, 21 Dec): checks `trip/latest` when the tab is shown, on return to the foreground and after creating a trip, and turns auto-refresh on if that trip is live (NEW/ENROUTE/SUSPENDED, under 12 h old). The Settings address isn't saved across restarts, so the default (`EXPO_PUBLIC_API_URL` in `Apps/Android/.env.local`) must be the PC's Tailscale address, not `127.0.0.1`; changed 28 Dec. **Written and type-checked, not yet tested on the phone.** (3) Stale trip files `7c0bd6bd`, `a16fcafb` deleted (Jerry's OK). (4) Shared secret: done, see session 8. (5) Then budgeting design.
+
+- New file `HANDOFF_SOCIALS.md` (21 Dec): plain-language project state for social media work: what can be claimed, naming and Spotify user limits, privacy checks for posts.
+
+## Session 8 (28 Dec): shared secret on the backend
+- New `Apps/Web/src/proxy.ts` (Next 16's middleware) checks an `x-app-secret` header on **every** request, Google and Spotify alike. Blocked by default; only `/`, `/favicon.ico`, `/_next/*`, `/spotify/api/login` and `/spotify/api/callback` are open. Missing/wrong secret → 403; `APP_SECRET` not set → 500 (fails closed).
+- The value lives in `APP_SECRET` (`Apps/Web/.env.local`) and `EXPO_PUBLIC_APP_SECRET` (`Apps/Android/.env.local`), both gitignored, and must match. The app adds the header in `request()` in `lib/api.ts`. Restart both servers after changing it (Metro with `--clear`).
+- Opening API routes in the PC browser now gives 403; use `curl.exe` with the header.
+- Limit: `EXPO_PUBLIC_` values are built into the app and can be extracted. Fine for personal use; a public release needs per-user login.
+- Verified on a temporary server: no/wrong secret → 403 (including path tricks), login still redirects, right secret → 200 locally and over the Tailscale address. **Not yet tested from the phone.**
+
+### Budgeting, part 1: the song picker (28 Dec)
+- **Jerry's decisions:** (1) queue one song at a time, shortly before the current one ends, since Spotify can't remove queued songs; runs on the backend like the trip poller. (2) Shuffle for most of the drive, then fit the last few songs. (3) If it can't land exactly, finish a little **late** (they can wait in the car), not early.
+- New `Apps/Web/src/app/drive/util/songPicker.ts`: `pickNext(gapMs, pool, played)` returns the next song or null. Pure logic. Aims to end **on arrival** (`TARGET_LATE_MS = 0`; it was 20 s late, but Google's estimate ran up to ~100 s long near the end of trip `42505493`, so that drive simulated at 1-2 min late; now 38-71 s). Jerry will tune it after more test drives. Counts early as twice as bad, plans up to 3 songs ahead but only commits to the first.
+- New `Apps/Web/test/songPicker.test.mjs` (run by `npm run test:google`): simulates 500 random drives per scenario with made-up songs, including the timings of trip `42505493`.
+
+### Budgeting, part 2: the DJ loop and app controls (28 Dec)
+- **Jerry's decision:** after the last song, pause only once Google says ARRIVED, at the end of the song then playing. Still driving → Spotify carries on.
+- New `drive/util/djSteps.ts`: timing rules with everything external passed in. Picks 15 s before a song ends using a fresh GetTrip; sleeps up to 30 s otherwise (15 s when under 2 min remain); one queue per song; never re-queues after a timeout. No estimate yet → keeps queueing.
+- New `drive/util/dj.ts`: the timer, real Spotify/Google wiring, 429 `Retry-After` handling, gives up after 10 errors. In memory only, so **restarting the backend stops it**. Follows the newest trip.
+- New `drive/api/music/route.ts`: GET status, POST `{playlistId, name}` start (409 without a live trip), DELETE stop. Logging out of Spotify stops it too.
+- New `spotify/util/player.ts` (current song, queue, pause) and `spotify/util/playlistTracks.ts` (moved out of the playlist route, now shared).
+- App: "Use for this drive" on a picked playlist (Spotify tab); new `components/DriveMusic.tsx` status + Stop on the Drive tab.
+- New `test/djSteps.test.mjs`: whole pretend drives. 56 tests pass; `tsc`, web eslint and `next build` clean; routes checked on a temporary server.
+- **Drive log** (Jerry asked, for test drives): new `drive/util/driveLog.ts` writes one JSON-lines file per drive to `Apps/Web/data/drives/` (gitignored). Times and counts only, never song names or ids (Spotify terms), so it is safe to read here. The `finished` line has `lateMs` (our last song’s end minus Google’s own arrival time; negative = early) and `cutShort` (skipped or paused, so it doesn’t count). The Drive tab shows the same result in words. Use it to tune `TARGET_LATE_MS`.
+- **Endings to compare on test drives** (Jerry’s idea): the Drive tab has a pick-one list, saved on the PC in `data/drive-ending.json` (`drive/util/endingChoice.ts`, route `PATCH /drive/api/music {ending}`), can be changed mid-drive, and written to the drive log. `pause` = stop after our last song even if still driving (the DJ stays on to measure it); `continue` = never pause; `arrive` = pause once arrived, after the current song (default); `arrive-quick` = same, but cut off a Spotify song that was under 30 s in on arrival. **Once Jerry picks one, delete the others.**
+- 28 Dec: Jerry rotated the Spotify client secret; `SPOTIFY_CLIENT_SECRET` updated and accepted by Spotify. A new app secret was generated in both `.env.local` files, so start Metro with `--clear` once.
+- **Not tested:** real queueing and pausing (would have changed Jerry's playback), and anything on the phone.
+- Known limits: something must already be playing in Spotify; if the music ends just before ARRIVED, one more full song plays before the pause (about a third of simulated drives end a few seconds early when aiming for on arrival); songs already in the user's own queue play first.
 
 ## Decisions (confirmed by Jerry, 23 Nov)
+- **Who writes the code (28 Dec):** Claude, across the whole app. Jerry directs: he approves major decisions, gets the code explained, and has the first try at fixing anything that breaks. Replaces the hints-only rule for the Spotify code.
 - Android package: **`com.jererigg.spotidrive`**
 - Expo app: new, scaffolded in `Apps/Android`
 - ETA storage: append-only JSON, one file per trip in `Apps/Web/data/trips/` (gitignored)

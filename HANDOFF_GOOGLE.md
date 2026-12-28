@@ -5,7 +5,7 @@ _Prepared 23 November 2026 for Claude Code. Repo: `C:\Coding\SANDBOX\spotidrive`
 ## 1. Your role and working rules
 
 - **You own the Google side of Spotidrive end to end.** The user (Jerry) asked for this part to be fully implemented by Claude: backend routes, Google Cloud configuration, Android/Expo app, testing.
-- **Do not take over the Spotify code.** `Apps/Web/src/app/spotify/**` is Jerry's learning project. There he wants hints and reviews, not finished code. Only touch it where the integration strictly needs to (e.g. reading the latest ETA), and say so first.
+- **Claude may write any code, Spotify side included (Jerry, 28 Dec).** Get his approval before major decisions, explain the code as you go, and let him try fixing breakages first. This replaces the old hints-only rule for `Apps/Web/src/app/spotify/**`.
 - Jerry is a SAIT Software Development student, strongest in Java, learning TypeScript/React/Next.js. Use **British English**. He makes typos; infer meaning.
 - Windows + **PowerShell**. Use `curl.exe` (not the `curl` alias); line continuation is a backtick.
 - On his PC he prefers you to actually do things (terminal/scripts over GUI). For substantial tasks: brief approach → execute → verify → concise summary.
