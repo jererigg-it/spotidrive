@@ -8,7 +8,7 @@ _In development. The name is a working title, and there is no public release yet
 
 1. You pick a destination in the app, or share a place to it from Google Maps.
 2. Google Maps does the navigating, while the server follows how much of the drive is left.
-3. You pick a playlist. Shortly before each song ends, the server chooses the next one and adds it to your Spotify queue.
+3. You pick a playlist: shuffle it, play it in order, or choose songs, and star any favourites you want to arrive to. Shortly before each song ends, the server chooses the next one and adds it to your Spotify queue.
 4. Near the end of the drive, it picks songs whose lengths add up to the time left.
 
 ```mermaid
@@ -27,10 +27,11 @@ The app is only a remote control. The server keeps the trip and the music going,
 Spotify's API can add a song to the queue but not remove one. If traffic changes, a queue filled at the start of the drive can't be corrected, so the app works like this:
 
 - **It queues one song at a time,** using the newest time estimate for each choice.
-- **It shuffles for most of the drive.** When about two or three songs are left, it compares every ending of up to three songs and queues the first song of the best one.
-- **It aims to finish on arrival,** and prefers finishing slightly late to slightly early.
+- **It keeps favourites for the end.** Their length is set aside, and shuffled songs fill the time before them. If the drive gets longer, it adds a song before the last favourite; if it gets shorter, it plays as many favourites as fit.
+- **It gets exact near the end.** With about two or three songs left to fill, it compares every combination of up to three songs and queues the first song of the best one.
+- **It avoids finishing early.** It aims for just after you arrive, and up to a minute late is fine.
 
-In 500 simulated 30-minute drives, the music usually ended between 4 seconds before and 9 seconds after arriving, as long as the time estimate was right. Replaying the timings of a real drive, where the estimate ran long, it ended about 50 seconds late.
+In 500 simulated 30-minute drives, the music always ended after arriving, usually by 2 to 18 seconds, as long as the time estimate was right. Replaying the timings of a real drive, where the estimate ran long, it ended about a minute late.
 
 The logic is in [`songPicker.ts`](Apps/Web/src/app/drive/util/songPicker.ts) (which song) and [`djSteps.ts`](Apps/Web/src/app/drive/util/djSteps.ts) (when to queue, wait or pause).
 
@@ -41,8 +42,9 @@ The logic is in [`songPicker.ts`](Apps/Web/src/app/drive/util/songPicker.ts) (wh
 | Follow a drive's remaining time | Tested on a real drive |
 | Browse playlists, search and queue songs | Tested on a phone |
 | Choose songs to fit the drive | Tested in simulated drives |
-| Queue and pause automatically | Built, not yet run with real playback |
-| Android Auto | Not working yet: trips started with it connected aren't tracked |
+| Queue songs automatically | Tested with real playback, while parked |
+| Pause on arrival, and end on favourites | Tested in simulated drives |
+| Android Auto | Not possible for now: Google's Navigation Connect doesn't support it |
 
 ## Built with
 
