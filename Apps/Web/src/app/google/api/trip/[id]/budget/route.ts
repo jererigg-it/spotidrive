@@ -7,6 +7,7 @@ import { NextResponse } from "next/server";
 import { withUser } from "@/app/account/util/withUser";
 import { isTripId, remainingNow } from "@/app/google/util/eta";
 import { errorResponse } from "@/app/google/util/navconnect";
+import { latestReading } from "@/app/google/util/routeTrips";
 import { ownTripId } from "@/app/google/util/tripStore";
 import { refreshTrip } from "@/app/google/util/trips";
 
@@ -25,7 +26,7 @@ export const GET = withUser(async (user, _request, { params }: Context) => {
   try {
     const rec = await refreshTrip(id);
     if (!rec) return NextResponse.json({ error: "Unknown trip" }, { status: 404 });
-    const latest = rec.events.at(-1);
+    const latest = latestReading(rec);
     if (!latest) {
       return NextResponse.json(
         { tripId: id, state: rec.lastState, error: "No ETA reported yet" },

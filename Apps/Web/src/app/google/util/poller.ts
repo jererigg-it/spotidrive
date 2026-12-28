@@ -52,7 +52,7 @@ export async function startPolling(tripId: string): Promise<void> {
   if (existing && !existing.stoppedReason) return;
 
   const rec = await readRecord(tripId);
-  if (!rec) return;
+  if (!rec || rec.mode) return; // no Navigation Connect trip to ask about
   const entry: Entry = {
     timer: null,
     deadline: pollDeadline(rec.createdAt, rec.tokenExpiresAt),

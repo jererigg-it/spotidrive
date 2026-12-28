@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { useState } from "react";
 import { Text, View } from "react-native";
 import { Button, Note, Row, colors } from "@/components/ui";
-import { errorText, formatSeconds, type ApiResult, type TripView } from "@/lib/api";
+import { errorText, formatSeconds, type ApiResult, type TravelMode, type TripView } from "@/lib/api";
 
 type Props = {
   tripResult: ApiResult<TripView> | null;
@@ -30,10 +30,15 @@ export function TripStatus({ tripResult, live, children }: Props) {
         <View style={{ gap: 6 }}>
           <Row label="Trip" value={trip.tripId.slice(0, 8)} />
           <Row label="State" value={trip.state} />
-          <Row label="First estimate" value={formatSeconds(trip.baseline?.remainingSeconds)} />
-          <Row label="Latest estimate" value={formatSeconds(trip.latest?.remainingSeconds)} />
+          {/* Google lets us keep past estimates for driving only. */}
+          {trip.mode === "drive" && (
+            <>
+              <Row label="First estimate" value={formatSeconds(trip.baseline?.remainingSeconds)} />
+              <Row label="Latest estimate" value={formatSeconds(trip.latest?.remainingSeconds)} />
+              <Row label="Updates from Google" value={String(trip.history.length)} />
+            </>
+          )}
           <Row label="Time left now" value={formatSeconds(trip.remainingSeconds)} />
-          <Row label="Updates from Google" value={String(trip.history.length)} />
         </View>
       )}
       {details && children}
@@ -51,7 +56,7 @@ function Summary({ trip, live }: { trip: TripView; live: boolean }) {
 
   return (
     <View style={{ gap: 6 }}>
-      <Text style={{ color: colors.muted, fontSize: 14 }}>{describe(trip.state, live)}</Text>
+      <Text style={{ color: colors.muted, fontSize: 14 }}>{describe(trip.state, trip.mode, live)}</Text>
       {moving && (
         <Text style={{ color: colors.text, fontSize: 32, fontWeight: "700" }}>
           {minutes(seconds)} left
@@ -64,7 +69,8 @@ function Summary({ trip, live }: { trip: TripView; live: boolean }) {
         <Row label="Distance left" value={`${(metres / 1000).toFixed(1)} km`} />
       )}
       {arrived && latest && <Row label="Arrived at" value={clock(Date.parse(latest.observedAt))} />}
-      {live && latest && <Row label="Last update" value={clock(Date.parse(latest.observedAt))} />}
+      {moving && trip.mode !== "drive" && <Note>Times from Google Maps</Note>}
+      {live && latest && trip.mode === "drive" && <Row label="Last update" value={clock(Date.parse(latest.observedAt))} />}
     </View>
   );
 }
@@ -75,9 +81,10 @@ function Missing({ result }: { result: ApiResult<TripView> | null }) {
   return <Note>Couldn&apos;t load the trip: {errorText(result)}</Note>;
 }
 
-function describe(state: string, live: boolean): string {
+function describe(state: string, mode: TravelMode, live: boolean): string {
   if (state === "ARRIVED") return "You've arrived";
   if (!live) return "This trip has ended";
+  if (state === "NEW" && mode !== "drive") return "Waiting for your location";
   if (state === "NEW") return "Waiting for you to start navigation in Maps";
   if (state === "ENROUTE") return "On the way";
   if (state === "SUSPENDED") return "Navigation is paused in Maps";

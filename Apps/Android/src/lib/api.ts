@@ -96,7 +96,23 @@ export const account = {
   signOut: (base: string) => request(base, "/account/api/me", { method: "DELETE" }),
 };
 
-// ---- Google (Navigation Connect) ----------------------------------------
+// ---- Trips ----------------------------------------------------------------
+
+/** Google Maps reports on driving; the rest are followed by location. */
+export type TravelMode = "drive" | "walk" | "bicycle" | "transit";
+
+/** Where the phone is. Accuracy in metres, speed in metres a second. */
+export type Fix = { lat: number; lng: number; accuracy: number | null; speed: number | null };
+
+export type NewTrip = {
+  mode: TravelMode;
+  /** Where they're setting off from: needed for everything but driving. */
+  from?: Fix;
+  /** An address or lat,lng… */
+  destination?: string;
+  /** …or text shared from Google Maps / Waze; the backend works out the destination. */
+  shared?: string;
+};
 
 export type CreateTripResponse = {
   tripId: string;
@@ -119,6 +135,7 @@ export type TripView = {
   createdAt: string;
   destination: { destination?: string; placeId?: string };
   state: string;
+  mode: TravelMode;
   baseline: EtaSnapshot | null;
   latest: EtaSnapshot | null;
   history: EtaSnapshot[];
@@ -127,19 +144,21 @@ export type TripView = {
 };
 
 export const google = {
-  createTrip: (base: string, destination: string) =>
+  createTrip: (base: string, trip: NewTrip) =>
     request<CreateTripResponse>(base, "/google/api/trip", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ destination }),
+      body: JSON.stringify(trip),
     }),
-  /** Text shared from Google Maps / Waze; the backend works out the destination. */
-  createTripFromShare: (base: string, shared: string) =>
-    request<CreateTripResponse>(base, "/google/api/trip", {
+  sendLocation: (base: string, id: string, fix: Fix) =>
+    request<{ state: string }>(base, `/google/api/trip/${encodeURIComponent(id)}/location`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ shared }),
+      body: JSON.stringify(fix),
     }),
+  /** Not for driving, which ends in Google Maps. */
+  endTrip: (base: string, id: string) =>
+    request(base, `/google/api/trip/${encodeURIComponent(id)}`, { method: "DELETE" }),
   getTrip: (base: string, id = "latest") =>
     request<TripView>(base, `/google/api/trip/${encodeURIComponent(id)}`),
 };

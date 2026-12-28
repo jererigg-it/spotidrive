@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "spotidrive",
+    "name": "Placeholder",
     "slug": "spotidrive",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -11,6 +11,7 @@
     },
     "android": {
       "package": "com.jererigg.spotidrive",
+      "permissions": ["android.permission.POST_NOTIFICATIONS"],
       "scheme": "spotidrive-login",
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
@@ -39,7 +40,14 @@
           }
         }
       ],
-      "expo-secure-store"
+      "expo-secure-store",
+      [
+        "expo-location",
+        {
+          "isAndroidForegroundServiceEnabled": true,
+          "androidForegroundServiceIcon": "./assets/android-icon-monochrome.png"
+        }
+      ]
     ],
     "scheme": "spotidrive"
   }

@@ -5,13 +5,14 @@
 // One DJ per user, held in memory only (no Spotify data is saved to disk), so
 // restarting the server stops them all. State lives on globalThis so dev hot-reloads
 // don't lose track of them.
-import { pollDeadline } from "@/app/google/util/pollPolicy";
+import { TERMINAL_STATES, pollDeadline } from "@/app/google/util/pollPolicy";
 import { remainingNow } from "@/app/google/util/eta";
 import { ownTripId, readRecord } from "@/app/google/util/tripStore";
+import { latestReading } from "@/app/google/util/routeTrips";
 import { refreshTrip } from "@/app/google/util/trips";
 import { addToQueue, currentSong, pausePlayback, SpotifyError } from "@/app/spotify/util/player";
 import { describeEnding, endingOf, newState, overlapOf, step } from "./djSteps";
-import type { Deps, DjSong, DjState, Drive, Ending } from "./djSteps";
+import type { Deps, DjSong, DjState, Drive, Ending, LogEvent } from "./djSteps";
 import { newLog, type DriveLog } from "./driveLog";
 import { pickNext, type Plan } from "./songPicker";
 
@@ -28,6 +29,8 @@ type Session = {
   rateLimits: number;
   lastError: string | null;
   stoppedReason: string | null;
+  /** The drive's times mustn't be written to the log (see Drive in djSteps.ts). */
+  hideTimes: boolean;
 };
 
 const g = globalThis as typeof globalThis & {
@@ -36,14 +39,22 @@ const g = globalThis as typeof globalThis & {
 };
 const djs = (g.__spotidriveDjs ??= new Map());
 
-const depsFor = (userId: string): Omit<Deps, "log"> => ({
-  playing: () => currentSong(userId),
-  drive: (fresh) => currentDrive(userId, fresh),
-  queue: (uri) => addToQueue(userId, uri),
-  pause: () => pausePlayback(userId),
+const depsFor = (session: Session): Deps => ({
+  playing: () => currentSong(session.userId),
+  async drive(fresh) {
+    const drive = await currentDrive(session.userId, fresh);
+    session.hideTimes = drive?.dontStore ?? false;
+    return drive;
+  },
+  queue: (uri) => addToQueue(session.userId, uri),
+  pause: () => pausePlayback(session.userId),
+  log: (event) => session.log(session.hideTimes ? withoutTimes(event) : event),
   pick: (gapMs, pool, played, plan) => pickNext(gapMs, pool, played, Math.random, plan),
   now: () => Date.now(),
 });
+
+const withoutTimes = (event: LogEvent): LogEvent =>
+  "driveLeftMs" in event ? { ...event, driveLeftMs: null } : event;
 
 /**
  * How much drive is left once the current song ends, for choosing songs.
@@ -66,23 +77,24 @@ export async function currentDrive(userId: string, fresh: boolean): Promise<Driv
   const id = await ownTripId(userId, "latest");
   if (!id) return null;
   // If Google can't be reached, the last stored reading is still useful.
-  const rec = fresh ? await refreshTrip(id).catch(() => readRecord(id)) : await readRecord(id);
+  let rec = await readRecord(id);
+  if (fresh || rec?.mode) rec = await refreshTrip(id).catch(() => rec);
   if (!rec) return null;
+  const latest = latestReading(rec);
+  const dontStore = rec.mode !== undefined;
   if (rec.lastState === "ARRIVED") {
     // Google's own time for it: we may only find out up to 30 s later.
-    const last = rec.events.at(-1);
-    const at = last?.state === "ARRIVED" ? Date.parse(last.googleUpdatedAt ?? last.observedAt) : NaN;
-    return { arrived: true, remainingMs: 0, arrivedAt: at || undefined, tripId: id };
+    const at = latest?.state === "ARRIVED" ? Date.parse(latest.googleUpdatedAt ?? latest.observedAt) : NaN;
+    return { arrived: true, remainingMs: 0, arrivedAt: at || undefined, tripId: id, dontStore };
   }
-  if (rec.lastState === "FAILED" || rec.lastState === "CLIENT_ERROR") return null;
+  if (TERMINAL_STATES.has(rec.lastState)) return null;
   if (Date.now() >= pollDeadline(rec.createdAt, rec.tokenExpiresAt)) return null;
 
-  const latest = rec.events.at(-1);
-  if (!latest) return { arrived: false, remainingMs: null, tripId: id };
+  if (!latest) return { arrived: false, remainingMs: null, tripId: id, dontStore };
   // While suspended nothing is counting down, so don't take time off.
   const seconds =
     rec.lastState === "SUSPENDED" ? latest.remainingSeconds : remainingNow(latest, new Date());
-  return { arrived: false, remainingMs: seconds * 1000, tripId: id };
+  return { arrived: false, remainingMs: seconds * 1000, tripId: id, dontStore };
 }
 
 export function startDj(
@@ -105,6 +117,7 @@ export function startDj(
     rateLimits: 0,
     lastError: null,
     stoppedReason: null,
+    hideTimes: false,
   };
   djs.set(userId, session);
   const { first, last } = plan;
@@ -174,12 +187,13 @@ async function tick(session: Session) {
   const { state } = session;
   const queuedBefore = state.songsQueued;
   try {
-    const result = await step(state, { ...depsFor(session.userId), log: session.log }, () => !session.stoppedReason);
+    const result = await step(state, depsFor(session), () => !session.stoppedReason);
     session.errors = 0;
     session.rateLimits = 0;
     session.lastError = null;
     if (state.songsQueued > queuedBefore) {
-      console.log(`[dj] queued song #${state.songsQueued}, ${Math.round((state.remainingMs ?? 0) / 1000)}s of drive left`);
+      const left = session.hideTimes ? "" : `, ${Math.round((state.remainingMs ?? 0) / 1000)}s of drive left`;
+      console.log(`[dj] queued song #${state.songsQueued}${left}`);
     }
     if ("stop" in result) finish(session, result.stop);
     else schedule(session, result.waitMs);

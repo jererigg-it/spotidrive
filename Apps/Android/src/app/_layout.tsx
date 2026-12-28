@@ -2,6 +2,7 @@ import { router, Stack, usePathname } from "expo-router";
 import { useIncomingShare } from "expo-sharing";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useRef } from "react";
+import { APP_NAME } from "@/lib/appName";
 import { SettingsProvider, useSettings } from "@/lib/settings";
 
 /**
@@ -45,7 +46,7 @@ function Screens() {
           <Stack.Screen name="spotify-login" options={{ title: "Spotify" }} />
         </Stack.Protected>
         <Stack.Protected guard={!signedIn}>
-          <Stack.Screen name="join" options={{ title: "SpotiDrive" }} />
+          <Stack.Screen name="join" options={{ title: APP_NAME }} />
         </Stack.Protected>
       </Stack>
     </>

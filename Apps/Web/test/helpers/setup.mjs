@@ -19,6 +19,7 @@ const DETAILS = `data:text/javascript,
 // Google can't be reached, so the code falls back on the last stored reading.
 const NO_GOOGLE = `data:text/javascript,
   export async function getTrip() { throw new Error("no Google in tests"); }
+  export async function googleToken() { return "test-token"; }
   export const stateName = (trip) => trip.state;`;
 registerHooks({
   resolve(specifier, context, next) {

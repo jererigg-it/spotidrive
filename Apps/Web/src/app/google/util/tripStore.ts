@@ -3,11 +3,14 @@
 // someone else's. The poller works on every trip, whoever owns it.
 import { db } from "@/app/account/util/db";
 import { isNewEstimate, type EtaSnapshot } from "./eta";
+import type { RouteMode } from "./routePlan";
 
 export type TripRecord = {
   tripId: string;
   /** Full Google resource name, e.g. projects/123/trips/<uuid>. */
   name: string;
+  /** Set for trips followed by location (routeTrips.ts); missing for driving. */
+  mode?: RouteMode;
   createdAt: string;
   destination: { placeId: string } | { destination: string };
   /** Contains the trip token; never returned by the read endpoints. */

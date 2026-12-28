@@ -34,7 +34,7 @@ function tidyUrl(url: string) {
   return !trimmed || trimmed.includes("://") ? trimmed : `https://${trimmed}`;
 }
 
-async function load(): Promise<Session | null> {
+export async function loadSession(): Promise<Session | null> {
   try {
     const text = await SecureStore.getItemAsync(STORED_AS);
     return text ? (JSON.parse(text) as Session) : null;
@@ -62,7 +62,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   }
 
   useEffect(() => {
-    void load().then(apply);
+    void loadSession().then(apply);
     // The server no longer knows this phone (signed out or removed there).
     return onSignedOut(() => void change(null));
   }, []);

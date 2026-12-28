@@ -50,6 +50,8 @@ export type Drive = {
   /** When Google says the drive ended (epoch ms), if it has. */
   arrivedAt?: number;
   tripId?: string;
+  /** Times from Google's Routes API, which mustn't be stored (so not logged). */
+  dontStore?: boolean;
 } | null;
 
 /**
