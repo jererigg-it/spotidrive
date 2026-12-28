@@ -42,7 +42,7 @@ function Screens() {
         <Stack.Protected guard={signedIn}>
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
           <Stack.Screen name="share" options={{ title: "Shared destination" }} />
-          <Stack.Screen name="drive-music" options={{ title: "Drive music" }} />
+          <Stack.Screen name="drive-music" options={{ title: "Trip music" }} />
           <Stack.Screen name="spotify-login" options={{ title: "Spotify" }} />
         </Stack.Protected>
         <Stack.Protected guard={!signedIn}>

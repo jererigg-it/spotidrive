@@ -17,7 +17,7 @@ export default function TabsLayout() {
         headerTitleStyle: { fontWeight: "600" },
       }}
     >
-      <Tabs.Screen name="index" options={{ title: "Drive", tabBarIcon: icon("◎") }} />
+      <Tabs.Screen name="index" options={{ title: "Trip", tabBarIcon: icon("◎") }} />
       <Tabs.Screen name="spotify" options={{ title: "Spotify", tabBarIcon: icon("♫") }} />
       <Tabs.Screen name="settings" options={{ title: "Settings", tabBarIcon: icon("⚙") }} />
     </Tabs>

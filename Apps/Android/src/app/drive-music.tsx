@@ -1,9 +1,9 @@
-// "Use for this drive": choose how a playlist is used. Shuffle it, play it in
+// Opened by tapping a playlist: choose how it's used. Shuffle it, play it in
 // order from a song you tap, or pick songs. Favourites (★) are kept for the end.
 // This screen only previews what fits; the DJ on the server makes the real choices.
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
-import { FlatList, Pressable, Text, View } from "react-native";
+import { FlatList, Linking, Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Button, Note, colors, styles } from "@/components/ui";
 import {
@@ -29,7 +29,7 @@ const MODES: { id: DriveMode; title: string; help: string }[] = [
   {
     id: "order",
     title: "In order",
-    help: "Tap the song to start from. Highlighted songs fit your drive.",
+    help: "Tap the song to start from. Highlighted songs fit your trip.",
   },
   { id: "pick", title: "Pick songs", help: "Tap songs in the order you want to hear them." },
 ];
@@ -134,7 +134,7 @@ export default function DriveMusicScreen() {
 
   return (
     <View style={styles.screen}>
-      <Stack.Screen options={{ title: name || "Drive music" }} />
+      <Stack.Screen options={{ title: name || "Trip music" }} />
       <FlatList
         data={listed}
         keyExtractor={songKey}
@@ -145,6 +145,12 @@ export default function DriveMusicScreen() {
         contentContainerStyle={{ padding: 16, gap: 8 }}
         ListHeaderComponent={
           <View style={{ gap: 12, paddingBottom: 4 }}>
+            <Pressable
+              accessibilityRole="link"
+              onPress={() => Linking.openURL(`https://open.spotify.com/playlist/${id}`)}
+            >
+              <Text style={{ color: colors.accent, fontWeight: "600" }}>Open in Spotify ↗</Text>
+            </Pressable>
             <View accessibilityRole="radiogroup" style={{ flexDirection: "row", gap: 8 }}>
               {MODES.map((m) => (
                 <Pressable
@@ -179,12 +185,12 @@ export default function DriveMusicScreen() {
 
             <View style={[styles.card, { gap: 4 }]}>
               <Text style={{ color: colors.text, fontWeight: "600" }}>
-                <Text style={{ color: GOLD }}>★</Text> Favourites end your drive
+                <Text style={{ color: GOLD }}>★</Text> Favourites end your trip
               </Text>
               <Note>
                 Star the songs you want to arrive to. They&apos;re kept for the end, however long
-                the drive turns out to be, and shuffled songs fill the time before them. If the
-                drive gets too short for them all, as many as possible still play.
+                the trip turns out to be, and shuffled songs fill the time before them. If the
+                trip gets too short for them all, as many as possible still play.
               </Note>
             </View>
 
@@ -220,7 +226,7 @@ export default function DriveMusicScreen() {
         }}
       >
         {problem && <Text style={{ color: colors.bad }}>Couldn&apos;t start: {problem}</Text>}
-        <Button title="Start drive music" onPress={begin} busy={starting} disabled={!ready} />
+        <Button title="Start the music" onPress={begin} busy={starting} disabled={!ready} />
       </View>
     </View>
   );
@@ -270,12 +276,12 @@ function Budget({ room, preview }: { room: RoomNow; preview: ReturnType<typeof p
     return (
       <Note>
         {room.error
-          ? `Can't check your drive: ${room.error}`
+          ? `Can't check your trip: ${room.error}`
           : !room.loaded
-            ? "Checking your drive…"
+            ? "Checking your trip…"
             : room.trip
               ? "Start navigation in Maps to see how much music fits."
-              : "Create a trip on the Drive tab first, to see how much music fits."}
+              : "Create a trip on the Trip tab first, to see how much music fits."}
       </Note>
     );
   }

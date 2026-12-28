@@ -1,4 +1,4 @@
-// Starts a trip, however it's made: the Drive tab and the Share screen both use this.
+// Starts a trip, however it's made: the Trip tab and the Share screen both use this.
 import { errorText, google, type CreateTripResponse, type TravelMode } from "@/lib/api";
 import { follow, stopFollowing, whereAmI } from "@/lib/tripLocation";
 

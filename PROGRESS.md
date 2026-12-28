@@ -288,6 +288,8 @@ Backend + Metro on the PC, A52 on Tailscale over mobile data.
 - **Fixed from those tests (app):** the first tap after typing a destination only closed the keyboard, so choosing Transit could be ignored and the trip made in the old mode. The keyboard could also cover the button that opens Maps; creating a trip now closes it.
 - **Maps opens the place the server chose (server):** the link now carries the place Google matched to a typed name. Maps' public transport ignores it, so a vague name ("University of Calgary") still makes Maps ask which one. This change was made after the USB copy, so the new PC needs it separately.
 
+- **Easier for testers (Jerry approved):** the Drive tab is now the **Trip** tab, in the order you'd do it: create the trip, choose music, open Maps, follow it. `DriveMusic.tsx` became `MusicStep.tsx`, with a button to the playlists; the after-the-last-song choices are behind a button. The Share screen has a Choose music button too. Wording says "trip" rather than "drive". Playlists now load by themselves, come first on the Spotify tab, and open the music screen with one tap. Checked on the A52s up to that screen; starting music from it hasn't been tried since the change.
+
 ## Decisions (confirmed by Jerry, 23 Nov)
 - **The repo is public (28 Dec):** Jerry wants it for his portfolio. Never put real addresses, destinations or trip details in notes, tests or commits. Two addresses were scrubbed from the `dev-main` history before merging, so its commit ids from 26 Nov onwards changed.
 - **Who writes the code (28 Dec):** Claude, across the whole app. Jerry directs: he approves major decisions, gets the code explained, and has the first try at fixing anything that breaks. Replaces the hints-only rule for the Spotify code.

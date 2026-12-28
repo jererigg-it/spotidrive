@@ -1,5 +1,5 @@
 // The trip in plain words: where to, how long is left, when you'll arrive.
-// Only shows what it's given; the Drive tab does the fetching.
+// Only shows what it's given; the Trip tab does the fetching.
 import type { ReactNode } from "react";
 import { useState } from "react";
 import { Text, View } from "react-native";

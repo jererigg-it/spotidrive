@@ -1,4 +1,4 @@
-// Drive tab: pick a destination and how you're going, open Maps, follow the trip.
+// Trip tab, in the order you'd do it: destination, music, Maps, then follow the trip.
 import { useRef, useState } from "react";
 import { Keyboard, ScrollView, Switch, Text, View } from "react-native";
 import {
@@ -9,8 +9,8 @@ import {
   colors,
   styles,
 } from "@/components/ui";
-import { DriveMusic } from "@/components/DriveMusic";
 import { ModePicker } from "@/components/ModePicker";
+import { MusicStep } from "@/components/MusicStep";
 import { TripStatus } from "@/components/TripStatus";
 import {
   errorText,
@@ -161,13 +161,15 @@ export default function DriveScreen() {
         {created && !superseded && (
           <Note>
             ✓ Trip ready
-            {created.destination?.destination ? `: ${created.destination.destination}` : ""}. Start
-            navigation below.
+            {created.destination?.destination ? `: ${created.destination.destination}` : ""}. Next,
+            choose your music.
           </Note>
         )}
       </Section>
 
-      <Section title="2 · Open Google Maps">
+      <MusicStep />
+
+      <Section title="3 · Open Google Maps">
         {!followed && (
           <Note>
             If Maps asks to share your trip progress, accept. That&apos;s how {APP_NAME} knows how
@@ -184,7 +186,7 @@ export default function DriveScreen() {
         {launchError && <Note>Couldn&apos;t open Maps: {launchError}</Note>}
       </Section>
 
-      <Section title="3 · Your trip">
+      <Section title="4 · Your trip">
         {notSharing && (
           <Note>
             {APP_NAME} can&apos;t see your location, so the time left won&apos;t keep up. Allow it in
@@ -207,8 +209,6 @@ export default function DriveScreen() {
           <Button title="Refresh now" onPress={refreshNow} busy={busy === "refresh"} secondary />
         </TripStatus>
       </Section>
-
-      <DriveMusic />
     </ScrollView>
   );
 }

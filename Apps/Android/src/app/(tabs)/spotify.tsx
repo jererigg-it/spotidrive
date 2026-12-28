@@ -18,6 +18,8 @@ import {
 } from "@/lib/api";
 import { useSettings, useSpotifyCheck } from "@/lib/settings";
 
+// With more than this, a box to find one by name is worth the space.
+const MANY_PLAYLISTS = 8;
 // How long the "Added to queue" banner stays up.
 const TOAST_MS = 2500;
 
@@ -35,7 +37,6 @@ export default function SpotifyScreen() {
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [filter, setFilter] = useState("");
   const [lists, setLists] = useState<ApiResult<PlaylistSummary[]> | null>(null);
-  const [picked, setPicked] = useState<PlaylistSummary | null>(null);
   useSpotifyCheck();
 
   // Nothing shown from Spotify should outlive a disconnect.
@@ -44,8 +45,20 @@ export default function SpotifyScreen() {
     setPlaying(null);
     setSearch(null);
     setLists(null);
-    setPicked(null);
   }, [spotifyConnected]);
+
+  async function loadPlaylists() {
+    await run("lists", async () => setLists(await spotify.playlists(baseUrl)));
+  }
+
+  // Ready by the time they look, including straight after connecting. "Not known
+  // yet" counts as connected, so an unreachable server shows its error.
+  const disconnected = spotifyConnected === false;
+  useEffect(() => {
+    if (disconnected) return;
+    setLists(null);
+    void loadPlaylists();
+  }, [disconnected, baseUrl]);
 
   async function run<T>(key: string, fn: () => Promise<T>) {
     setBusy(key);
@@ -90,10 +103,17 @@ export default function SpotifyScreen() {
 
   const hits = search?.ok && Array.isArray(search.body) ? search.body : [];
   const playlists = lists?.ok && Array.isArray(lists.body) ? lists.body : [];
+  const wanted = filter.trim().toLowerCase();
+  const shown = playlists.filter((p) => p.name.toLowerCase().includes(wanted));
 
   return (
     <View style={{ flex: 1 }}>
-    <ScrollView style={styles.screen} contentContainerStyle={styles.scroll}>
+    <ScrollView
+      style={styles.screen}
+      contentContainerStyle={styles.scroll}
+      // Without this, the first tap after typing only closes the keyboard.
+      keyboardShouldPersistTaps="handled"
+    >
       {spotifyConnected === false ? (
         <Section title="Connect Spotify">
           <Note>Connect your Spotify Premium account so the app can queue music for you.</Note>
@@ -101,6 +121,43 @@ export default function SpotifyScreen() {
         </Section>
       ) : (
         <>
+        <Section title="Playlists">
+          {!lists && <Note>Loading your playlists…</Note>}
+          {lists && !lists.ok && <Note>Couldn&apos;t load your playlists: {errorText(lists)}</Note>}
+          {lists?.ok && !playlists.length && (
+            <Note>No playlists found. Only ones you made or share with others can be used.</Note>
+          )}
+          {playlists.length > MANY_PLAYLISTS && (
+            <Field label="Find a playlist" value={filter} onChangeText={setFilter} />
+          )}
+          {playlists.length > 0 && !shown.length && <Note>No playlists match.</Note>}
+          {shown.map((p) => (
+            <Pressable
+              key={p.id}
+              accessibilityRole="button"
+              onPress={() => router.push({ pathname: "/drive-music", params: { id: p.id, name: p.name } })}
+              style={({ pressed }) => [rowStyle, { opacity: pressed ? 0.6 : 1 }]}
+            >
+              <Cover uri={p.image} />
+              <View style={{ flex: 1 }}>
+                <Text style={titleStyle} numberOfLines={1}>
+                  {p.name}
+                </Text>
+                <Text style={styles.note}>{p.tracks} tracks</Text>
+              </View>
+              <Text style={styles.note}>›</Text>
+            </Pressable>
+          ))}
+          {lists && (
+            <Button
+              title={lists.ok ? "Refresh playlists" : "Try again"}
+              onPress={loadPlaylists}
+              busy={busy === "lists"}
+              secondary
+            />
+          )}
+        </Section>
+
         <Section title="Now playing">
           <Button
             title="What's playing?"
@@ -109,46 +166,6 @@ export default function SpotifyScreen() {
           />
           <NowPlayingView result={playing} />
         </Section>
-
-        <Section title="Playlists">
-          <Field label="Name contains (optional)" value={filter} onChangeText={setFilter} />
-          <Button
-            title="Load playlists"
-            onPress={() =>
-              run("lists", async () => setLists(await spotify.playlists(baseUrl, filter.trim())))
-            }
-            busy={busy === "lists"}
-          />
-          {playlists.map((p) => (
-            <Pressable
-              key={p.id}
-              onPress={() => setPicked(p)}
-              style={({ pressed }) => [rowStyle, { opacity: pressed ? 0.6 : 1 }]}
-            >
-              <Cover uri={p.image} />
-              <View style={{ flex: 1 }}>
-                <Text style={titleStyle(picked?.id === p.id)} numberOfLines={1}>
-                  {p.name}
-                </Text>
-                <Text style={styles.note}>{p.tracks} tracks</Text>
-              </View>
-            </Pressable>
-          ))}
-          {!playlists.length && <ResponseView label="Playlists" result={lists} />}
-          {lists?.ok && !playlists.length && <Note>No playlists match.</Note>}
-        </Section>
-
-        {picked && (
-          <Section title={picked.name}>
-            <SpotifyLink url={`https://open.spotify.com/playlist/${picked.id}`} />
-            <Button
-              title="Use for this drive"
-              onPress={() =>
-                router.push({ pathname: "/drive-music", params: { id: picked.id, name: picked.name } })
-              }
-            />
-          </Section>
-        )}
 
         <Section title="Search & queue">
           <Field label="Track" value={track} onChangeText={setTrack} autoCapitalize="words" />
@@ -224,7 +241,7 @@ function NowPlayingView({ result }: { result: ApiResult<NowPlaying> | null }) {
     >
       <Cover uri={item.album?.images.at(-1)?.url ?? null} />
       <View style={{ flex: 1 }}>
-        <Text style={titleStyle(false)} numberOfLines={1}>
+        <Text style={titleStyle} numberOfLines={1}>
           {item.name}
         </Text>
         <Text style={styles.note} numberOfLines={1}>
@@ -269,7 +286,7 @@ function TrackRow({
       >
         <Cover uri={hit.img} />
         <View style={{ flex: 1 }}>
-          <Text style={titleStyle(false)} numberOfLines={1}>
+          <Text style={titleStyle} numberOfLines={1}>
             {hit.name}
           </Text>
           <Text style={styles.note} numberOfLines={1}>
@@ -291,15 +308,6 @@ function TrackRow({
   );
 }
 
-function SpotifyLink({ url }: { url: string }) {
-  return (
-    <Pressable onPress={() => Linking.openURL(url)}>
-      <Text style={{ color: colors.accent, fontWeight: "600" }}>Open in Spotify ↗</Text>
-    </Pressable>
-  );
-}
-
 const rowStyle = { flexDirection: "row", gap: 10, alignItems: "center" } as const;
 const coverStyle = { width: 44, height: 44, borderRadius: 4 } as const;
-const titleStyle = (selected: boolean) =>
-  ({ color: selected ? colors.accent : colors.text, fontWeight: "500" }) as const;
+const titleStyle = { color: colors.text, fontWeight: "500" } as const;

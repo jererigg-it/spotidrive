@@ -336,7 +336,7 @@ export async function step(
   const gapMs = drive.remainingMs === null ? Infinity : drive.remainingMs - endMs;
   const song = choose(s, d, gapMs, overlapMs);
   if (!song) {
-    s.note = "This is the last song for this drive";
+    s.note = "This is the last song for this trip";
     if (!s.saidNothingFits) {
       s.saidNothingFits = true;
       d.log({ kind: "nothing fits", driveLeftMs: drive.remainingMs, songLeftMs: leftMs });

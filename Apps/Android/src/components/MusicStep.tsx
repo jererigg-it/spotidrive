@@ -1,6 +1,7 @@
-// "Drive music": shows what your DJ on the server is doing, with a Stop button.
-// It's started from a playlist on the Spotify tab. Like the trip, all of its
-// state lives on the backend, so restarting the app doesn't interrupt it.
+// "Choose music": leads to the playlists, then shows what your DJ on the server
+// is doing, with a Stop button. Like the trip, all of its state lives on the
+// backend, so restarting the app doesn't interrupt it.
+import { router } from "expo-router";
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { Button, Note, Row, Section, colors, styles } from "@/components/ui";
@@ -16,9 +17,9 @@ import { usePolling } from "@/lib/usePolling";
 
 const REFRESH_MS = 10_000; // asks our backend only, not Spotify
 
-// For the test drives: compare these, then keep one.
+// For the test trips: compare these, then keep one.
 const ENDINGS: { id: DriveEnding; title: string; detail: string }[] = [
-  { id: "pause", title: "Stop after the last song", detail: "Even if you're still driving." },
+  { id: "pause", title: "Stop after the last song", detail: "Even if you haven't arrived yet." },
   { id: "continue", title: "Keep playing", detail: "Spotify carries on with its own songs." },
   {
     id: "arrive",
@@ -32,11 +33,12 @@ const ENDINGS: { id: DriveEnding; title: string; detail: string }[] = [
   },
 ];
 
-export function DriveMusic() {
+export function MusicStep() {
   const { baseUrl } = useSettings();
   const [result, setResult] = useState<ApiResult<DriveMusicStatus> | null>(null);
   const [stopping, setStopping] = useState(false);
   const [saving, setSaving] = useState<DriveEnding | null>(null);
+  const [showEndings, setShowEndings] = useState(false); // hidden, so Maps stays in reach
 
   usePolling(async () => setResult(await drive.musicStatus(baseUrl)), REFRESH_MS);
 
@@ -55,15 +57,21 @@ export function DriveMusic() {
   const status = result?.ok ? (result.body as DriveMusicStatus) : null;
 
   return (
-    <Section title="4 · Drive music">
+    <Section title="2 · Choose music">
       {result && !result.ok && <Note>Can&apos;t check the music: {errorText(result)}</Note>}
       {status?.result && <Note>{status.result}.</Note>}
       {status && !status.active && (
         <Note>
-          {status.note ? `Last drive: ${status.note}. ` : ""}
-          Create a trip, then pick a playlist on the Spotify tab and tap &quot;Use for this
-          drive&quot;.
+          {status.note ? `Last trip: ${status.note}. ` : ""}
+          Once your trip is created, pick a playlist, then press play in Spotify.
         </Note>
+      )}
+      {status && (
+        <Button
+          title={status.active ? "Choose a different playlist" : "Choose a playlist"}
+          onPress={() => router.navigate("/spotify")}
+          secondary={status.active}
+        />
       )}
       {status?.active && (
         <>
@@ -73,12 +81,19 @@ export function DriveMusic() {
           <Row label="Songs queued" value={String(status.songsQueued)} />
           {!!status.favourites && <Row label="Favourites to end on" value={String(status.favourites)} />}
           {status.lastError && <Note>Last problem: {status.lastError}</Note>}
-          <Button title="Stop drive music" onPress={stop} busy={stopping} secondary />
+          <Button title="Stop the music" onPress={stop} busy={stopping} secondary />
         </>
       )}
       {status && (
+        <Button
+          title={showEndings ? "Hide choices" : "After the last song…"}
+          onPress={() => setShowEndings(!showEndings)}
+          secondary
+        />
+      )}
+      {status && showEndings && (
         <View accessibilityRole="radiogroup" style={{ gap: 10 }}>
-          <Text style={styles.label}>After the last song (testing: pick one per drive)</Text>
+          <Text style={styles.label}>After the last song</Text>
           {ENDINGS.map((e) => {
             const chosen = (saving ?? status.ending) === e.id;
             return (
