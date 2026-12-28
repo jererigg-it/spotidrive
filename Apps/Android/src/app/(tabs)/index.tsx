@@ -7,17 +7,15 @@ import {
   Button,
   Field,
   Note,
-  ResponseView,
-  Row,
   Section,
   colors,
   styles,
 } from "@/components/ui";
 import { DriveMusic } from "@/components/DriveMusic";
+import { TripStatus } from "@/components/TripStatus";
 import {
-  formatSeconds,
+  errorText,
   google,
-  redactToken,
   type ApiResult,
   type Budget,
   type CreateTripResponse,
@@ -42,8 +40,8 @@ export default function DriveScreen() {
   const { baseUrl } = useSettings();
   const [destination, setDestination] = useState("");
   const [created, setCreated] = useState<CreateTripResponse | null>(null);
-  const [createResult, setCreateResult] = useState<ApiResult | null>(null);
-  const [launchResult, setLaunchResult] = useState<string | null>(null);
+  const [createError, setCreateError] = useState<string | null>(null);
+  const [launchError, setLaunchError] = useState<string | null>(null);
   const [tripResult, setTripResult] = useState<ApiResult<TripView> | null>(null);
   const [budgetResult, setBudgetResult] = useState<ApiResult<Budget> | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -79,17 +77,17 @@ export default function DriveScreen() {
 
   async function createTrip() {
     setBusy("create");
-    setLaunchResult(null);
+    setCreateError(null);
+    setLaunchError(null);
     const res = await google.createTrip(baseUrl, destination.trim());
-    // Never show the bearer token on screen.
+    // The reply holds the trip's secret token (in launchUrl): never show it raw.
     if (res.ok && res.body && typeof res.body === "object") {
       const body = res.body as CreateTripResponse;
       setCreated(body);
       setTripResult(null); // these belonged to the previous trip
       setBudgetResult(null);
-      setCreateResult({ ...res, body: { ...body, launchUrl: redactToken(body.launchUrl) } });
     } else {
-      setCreateResult(res);
+      setCreateError(errorText(res));
     }
     setBusy(null);
   }
@@ -97,11 +95,11 @@ export default function DriveScreen() {
   async function openMaps() {
     if (!created) return;
     setBusy("launch");
+    setLaunchError(null);
     try {
-      const r = await launchNavigation(created.launchUrl);
-      setLaunchResult(`Returned from Maps (resultCode ${r.resultCode})`);
+      await launchNavigation(created.launchUrl);
     } catch (e) {
-      setLaunchResult(`Launch failed: ${String(e)}`);
+      setLaunchError(String(e));
     }
     setBusy(null);
   }
@@ -158,13 +156,20 @@ export default function DriveScreen() {
           busy={busy === "create"}
           disabled={!destination.trim()}
         />
-        <ResponseView label="POST /google/api/trip" result={createResult} />
+        {createError && <Note>Couldn&apos;t create the trip: {createError}</Note>}
+        {created && !superseded && (
+          <Note>
+            ✓ Trip ready
+            {created.destination?.destination ? `: ${created.destination.destination}` : ""}. Start
+            navigation below.
+          </Note>
+        )}
       </Section>
 
       <Section title="2 · Open Google Maps">
         <Note>
-          Sends the launch URL with EXTRA_REFERRER_NAME set to this app&apos;s package. Accept the
-          trip-sharing consent in Maps, then come back here.
+          If Maps asks to share your trip progress with SpotiDrive, accept. That&apos;s how it knows
+          how long you have left.
         </Note>
         <Button
           title="Start navigation in Maps"
@@ -173,48 +178,24 @@ export default function DriveScreen() {
           disabled={!created || superseded}
         />
         {superseded && <Note>A newer trip has replaced this one. Create a trip to go again.</Note>}
-        {launchResult && <Note>{launchResult}</Note>}
+        {launchError && <Note>Couldn&apos;t open Maps: {launchError}</Note>}
       </Section>
 
-      <Section title="3 · Trip status (newest trip)">
-        {trip && isLive(trip) && <Note>Following your current trip ({shortId(trip.tripId)}).</Note>}
-        <View style={[styles.row, { alignItems: "center" }]}>
-          <Text style={styles.rowLabel}>Auto-refresh every {POLL_MS / 1000}s</Text>
-          <Switch
-            value={polling}
-            onValueChange={setPolling}
-            trackColor={{ true: colors.accent }}
-          />
-        </View>
-        <Button title="Refresh now" onPress={refreshNow} busy={busy === "refresh"} secondary />
-
-        {trip && (
-          <View style={{ gap: 6 }}>
-            <Row label="State" value={trip.state} />
-            <Row label="Baseline" value={formatSeconds(trip.baseline?.remainingSeconds)} />
-            <Row label="Latest reported" value={formatSeconds(trip.latest?.remainingSeconds)} />
-            <Row label="Snapshots" value={String(trip.history.length)} />
-          </View>
-        )}
-        {budget && (
-          <View style={{ gap: 6 }}>
-            <Row label="Budget now" value={formatSeconds(budget.remainingSeconds)} />
-            <Row
-              label="ETA"
-              value={budget.etaAt ? new Date(budget.etaAt).toLocaleTimeString() : "–"}
+      <Section title="3 · Your trip">
+        <TripStatus tripResult={tripResult} budget={budget} live={!!trip && isLive(trip)}>
+          <View style={[styles.row, { alignItems: "center" }]}>
+            <Text style={styles.rowLabel}>Auto-refresh every {POLL_MS / 1000}s</Text>
+            <Switch
+              value={polling}
+              onValueChange={setPolling}
+              trackColor={{ true: colors.accent }}
             />
           </View>
-        )}
-
-        <ResponseView label="GET trip/latest" result={tripResult} />
-        <ResponseView label="GET trip/latest/budget" result={budgetResult} />
+          <Button title="Refresh now" onPress={refreshNow} busy={busy === "refresh"} secondary />
+        </TripStatus>
       </Section>
 
       <DriveMusic />
     </ScrollView>
   );
-}
-
-function shortId(id: string) {
-  return id.slice(0, 8) + "…";
 }

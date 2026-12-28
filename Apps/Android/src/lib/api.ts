@@ -184,6 +184,20 @@ export const spotify = {
 
 export type DriveEnding = "pause" | "continue" | "arrive" | "arrive-quick";
 
+/** How a playlist is used: see the drive-music screen. */
+export type DriveMode = "shuffle" | "order" | "pick";
+
+export type DriveMusicChoice = {
+  playlistId: string;
+  name: string;
+  mode: DriveMode;
+  /** In order: the song to start from. All songs are given as Spotify uris. */
+  start?: string | null;
+  picks?: string[];
+  /** Kept for the end of the drive. */
+  favourites: string[];
+};
+
 export type DriveMusicStatus = {
   active: boolean;
   /** What happens after the last song. */
@@ -193,6 +207,7 @@ export type DriveMusicStatus = {
   note?: string;
   next?: string | null;
   songsQueued?: number;
+  favourites?: number;
   lastError?: string | null;
   /** How well the music fitted, once the drive is over. */
   result?: string | null;
@@ -200,11 +215,14 @@ export type DriveMusicStatus = {
 
 export const drive = {
   musicStatus: (base: string) => request<DriveMusicStatus>(base, "/drive/api/music"),
-  startMusic: (base: string, playlistId: string, name: string) =>
+  /** How much music still fits; roomMs is null until there's an estimate. */
+  room: (base: string) =>
+    request<{ trip: boolean; roomMs: number | null; overlapMs: number }>(base, "/drive/api/room"),
+  startMusic: (base: string, choice: DriveMusicChoice) =>
     request<DriveMusicStatus>(base, "/drive/api/music", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ playlistId, name }),
+      body: JSON.stringify(choice),
     }),
   setEnding: (base: string, ending: DriveEnding) =>
     request<DriveMusicStatus>(base, "/drive/api/music", {
@@ -218,6 +236,9 @@ export const drive = {
 
 /** The backend's own message for a failed call, or the best we can say. */
 export function errorText(res: ApiResult): string {
+  if (res.status === 0) {
+    return "Can't reach the server. Check that Tailscale and the backend are on.";
+  }
   const body = res.body as { error?: string } | string | null;
   if (body && typeof body === "object" && body.error) return body.error;
   return res.error ?? `HTTP ${res.status}`;
@@ -231,11 +252,6 @@ export function spotifyWebUrl(uri: string) {
   // spotify:track:<id> / spotify:playlist:<id> -> https://open.spotify.com/track/<id>
   const [, type, id] = uri.split(":");
   return `https://open.spotify.com/${type}/${id}`;
-}
-
-/** Hide the trip bearer token if a launch URL is ever shown on screen. */
-export function redactToken(url: string) {
-  return url.replace(/(action_token=)[^&]+/, "$1…redacted…");
 }
 
 export function formatSeconds(s: number | undefined | null) {

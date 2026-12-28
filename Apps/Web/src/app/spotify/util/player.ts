@@ -54,6 +54,7 @@ export async function currentSong() {
           // Spotify may swap in another copy of a track; linked_from is the
           // one that was asked for, so we recognise the songs we queued.
           uri: (reply.item.linked_from?.uri ?? reply.item.uri) as string,
+          name: reply.item.name as string,
           leftMs: Math.max(0, reply.item.duration_ms - reply.progress_ms),
           playedMs: reply.progress_ms as number,
         }

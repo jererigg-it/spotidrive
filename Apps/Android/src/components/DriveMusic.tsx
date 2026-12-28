@@ -90,6 +90,7 @@ export function DriveMusic() {
           <Row label="Status" value={status.note} />
           <Row label="Next song" value={status.next ?? "Chosen near the end of this one"} />
           <Row label="Songs queued" value={String(status.songsQueued)} />
+          {!!status.favourites && <Row label="Favourites to end on" value={String(status.favourites)} />}
           {status.lastError && <Note>Last problem: {status.lastError}</Note>}
           <Button title="Stop drive music" onPress={stop} busy={stopping} secondary />
         </>

@@ -6,8 +6,8 @@ import { clearSharedPayloads, useIncomingShare } from "expo-sharing";
 import { router, Stack } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, ScrollView, Text, View } from "react-native";
-import { Button, Note, ResponseView, Row, Section, colors, styles } from "@/components/ui";
-import { google, redactToken, type ApiResult, type CreateTripResponse } from "@/lib/api";
+import { Button, Note, Row, Section, colors, styles } from "@/components/ui";
+import { errorText, google, type CreateTripResponse } from "@/lib/api";
 import { launchNavigation } from "@/lib/maps";
 import { useSettings } from "@/lib/settings";
 
@@ -19,7 +19,6 @@ export default function ShareScreen() {
   const text = sharedPayloads.find((p) => p.value?.trim())?.value.trim() ?? null;
 
   const [phase, setPhase] = useState<Phase>("waiting");
-  const [result, setResult] = useState<ApiResult | null>(null);
   const [trip, setTrip] = useState<CreateTripResponse | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   // The same share must only ever create one trip.
@@ -30,7 +29,7 @@ export default function ShareScreen() {
     try {
       await launchNavigation(t.launchUrl);
       setPhase("done");
-      setMessage("Back from Maps. The backend keeps recording the ETA.");
+      setMessage("You're all set. SpotiDrive is following your trip.");
     } catch (e) {
       setPhase("error");
       setMessage(`Couldn't open Maps: ${String(e)}`);
@@ -52,17 +51,11 @@ export default function ShareScreen() {
       if (res.ok && res.body && typeof res.body === "object") {
         const body = res.body as CreateTripResponse;
         setTrip(body);
-        setResult({ ...res, body: { ...body, launchUrl: redactToken(body.launchUrl) } });
         clearSharedPayloads();
         await launch(body);
       } else {
-        setResult(res);
         setPhase("error");
-        setMessage(
-          res.status === 0
-            ? "Can't reach the backend. Is it running, and is the URL right in Settings?"
-            : "The backend couldn't start a trip from this share.",
-        );
+        setMessage(`Couldn't start a trip: ${errorText(res)}`);
       }
     })();
   }, [text, baseUrl]);
@@ -89,13 +82,11 @@ export default function ShareScreen() {
           </View>
         )}
         {where && <Row label="Destination" value={where} />}
-        {trip?.resolvedFrom && <Row label="Found via" value={trip.resolvedFrom} />}
         {message && <Note>{message}</Note>}
         {trip && phase !== "launching" && (
           <Button title="Open in Maps again" onPress={() => launch(trip)} secondary />
         )}
         <Button title="Go to Drive tab" onPress={() => router.replace("/")} secondary />
-        <ResponseView label="POST /google/api/trip" result={result} />
       </Section>
     </ScrollView>
   );

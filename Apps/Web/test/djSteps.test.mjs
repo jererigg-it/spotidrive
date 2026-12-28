@@ -10,7 +10,7 @@ const song = (uri, seconds) => ({ uri, name: uri, duration_ms: sec(seconds) });
 const pool = Array.from({ length: 40 }, (_, i) => song(`p${i}`, 150 + ((i * 37) % 140)));
 
 /** Spotify plays the queue first, then carries on with its own songs. */
-function world({ driveSecs, readings, arrivalSeenAfter = 0, firstSong = 100 }) {
+function world({ driveSecs, readings, arrivalSeenAfter = 0, firstSong = 100, overlap = 0 }) {
   const w = {
     now: 0, queue: [], log: [], events: [], paused: false, spotifyCalls: 0, own: 0,
     current: { ...song("own0", firstSong), startedAt: 0 },
@@ -18,8 +18,8 @@ function world({ driveSecs, readings, arrivalSeenAfter = 0, firstSong = 100 }) {
   w.advance = (ms) => {
     w.now += ms;
     if (w.paused) return;
-    while (w.now >= w.current.startedAt + w.current.duration_ms) {
-      const at = w.current.startedAt + w.current.duration_ms;
+    while (w.now >= w.current.startedAt + w.current.duration_ms - sec(overlap)) {
+      const at = w.current.startedAt + w.current.duration_ms - sec(overlap);
       w.current = { ...(w.queue.shift() ?? song(`own${++w.own}`, 200)), startedAt: at };
       w.log.push({ uri: w.current.uri, at });
     }
@@ -39,7 +39,7 @@ function world({ driveSecs, readings, arrivalSeenAfter = 0, firstSong = 100 }) {
     },
     queue: async (uri) => { w.queue.push(pool.find((s) => s.uri === uri)); },
     pause: async () => { w.paused = true; w.pausedAt = w.now; },
-    pick: pickNext,
+    pick: (gapMs, songs, played, plan) => pickNext(gapMs, songs, played, Math.random, plan),
     now: () => w.now,
     log: (e) => { w.events.push(e); },
   };
@@ -219,8 +219,8 @@ test("ending 'arrive': lets Spotify's extra song finish", async () => {
 });
 
 test("ending 'arrive-quick': cuts off an extra song that has just begun", async () => {
-  // Google runs 10 s short, so we arrive just after our last song ends.
-  const quick = await drivenWith("arrive-quick", { driveSecs: 1800, readings: [[0, 1790]] });
+  // Google runs 25 s short, so we arrive just after our last song ends.
+  const quick = await drivenWith("arrive-quick", { driveSecs: 1800, readings: [[0, 1775]] });
   const w = quick.w;
   assert.equal(quick.ownSongs, 1, "no extra song, so nothing was tested");
   assert.ok(w.pausedAt - sec(1800) <= sec(20), `paused ${w.pausedAt - sec(1800)} ms after arriving`);
@@ -242,4 +242,82 @@ test("every ending survives not hearing about the arrival for 25 s", async () =>
       assert.ok(endingOf(state), ending);
     }
   }
+});
+
+test("a song Spotify plays under another id is still recognised", async () => {
+  const w = world({ driveSecs: 1800, readings: [[0, 1830]] });
+  const asReported = w.deps.playing;
+  w.deps.playing = async () => {
+    const p = await asReported();
+    p.song.name = p.song.uri;
+    if (p.song.uri.startsWith("p")) p.song.uri = "copy-of-" + p.song.uri;
+    return p;
+  };
+  const { state } = await run(w);
+  const songs = w.events.filter((e) => e.kind === "song");
+  assert.ok(songs.length > 4 && songs.slice(1).every((e) => e.ours), "didn't know its own songs");
+  assert.equal(new Set(w.log.map((e) => e.uri)).size, w.log.length, "a song repeated");
+  assert.ok(endingOf(state).lateMs >= 0 && !endingOf(state).cutShort);
+});
+
+test("crossfade: learned from the song changes, so the ending isn't early", async () => {
+  for (const overlap of [0, 5, 12]) {
+    for (const ending of ["arrive", "pause"]) {
+      const w = world({ driveSecs: 1800, overlap });
+      const { reason, state } = await run(w, newState(pool, undefined, ending));
+      assert.equal(reason, "You've arrived");
+      const { lateMs, cutShort } = endingOf(state);
+      const which = `${overlap} s, ${ending}: ${lateMs}`;
+      assert.ok(lateMs >= 0 && lateMs <= sec(60) && !cutShort, which);
+      // Arriving in the last few seconds of our song is noticed too late to stop
+      // Spotify starting another: that is what the "arrive-quick" ending is for.
+      if (ending === "arrive" && lateMs <= sec(6)) continue;
+      assert.ok(w.log.every((e) => e.uri.startsWith("p")), `heard Spotify's own song: ${which}`);
+      assert.ok(Math.abs(w.pausedAt - sec(1800) - lateMs) <= 2_000, `paused at the wrong time: ${which}`);
+    }
+  }
+});
+
+test("crossfade: a skip isn't mistaken for one, and it's remembered for next time", async () => {
+  const w = world({ driveSecs: 1800, overlap: 8, firstSong: 60 });
+  const s = newState(pool);
+  while (s.overlaps.length < 2) w.advance((await step(s, w.deps)).waitMs);
+  assert.deepEqual(s.overlaps, [8000, 8000]);
+  w.current = { ...song("own9", 200), startedAt: w.now };
+  await step(s, w.deps);
+  assert.deepEqual(s.overlaps, [8000, 8000]);
+  assert.deepEqual(newState(pool, s).overlaps, [8000, 8000]);
+});
+
+const TWO = { first: [], last: [pool[4], pool[9]] };
+
+test("favourites: a whole drive ends on them, and not early", async () => {
+  const w = world({ driveSecs: 1800, readings: [[0, 1500], [600, 1200]] });
+  const { state } = await run(w, newState(pool, undefined, "arrive", TWO));
+  const ours = w.log.map((e) => e.uri).filter((u) => u.startsWith("p"));
+  assert.deepEqual(ours.slice(-2), ["p4", "p9"]);
+  const { lateMs, cutShort } = endingOf(state);
+  assert.ok(lateMs >= 0 && lateMs <= sec(60) && !cutShort, `${lateMs}`);
+  assert.equal(w.events.filter((e) => e.kind === "queued" && e.favourite).length, 2);
+});
+
+test("a chosen song heard earlier plays again, unless it's on now or queued", () => {
+  const before = newState(pool);
+  before.played = ["p4", "p1", "p9", "p2"];
+  assert.deepEqual(newState(pool, before, "arrive", TWO).played, ["p1", "p9", "p2"]);
+  assert.deepEqual(newState(pool, before).played, before.played);
+});
+
+test("log: measures the gap between songs, but not a skip", async () => {
+  const w = world({ driveSecs: 1800, firstSong: 60 });
+  const s = newState(pool);
+  while (w.log.length < 1 || w.events.filter((e) => e.kind === "song").length < 2) {
+    w.advance((await step(s, w.deps)).waitMs);
+  }
+  const [first, second] = w.events.filter((e) => e.kind === "song");
+  assert.equal(first.gapMs, undefined);
+  assert.equal(second.gapMs, 0);
+  w.current = { ...song("own9", 200), startedAt: w.now }; // skipped
+  await step(s, w.deps);
+  assert.equal(w.events.filter((e) => e.kind === "song").at(-1).gapMs, undefined);
 });
