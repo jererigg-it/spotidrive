@@ -2,7 +2,7 @@
 // Pulls the trip from Google, appends a new ETA snapshot if it changed, and
 // returns the immutable baseline, the latest estimate and the full history.
 import { NextResponse } from "next/server";
-import { isTripId } from "@/app/google/util/eta";
+import { isTripId, remainingNow } from "@/app/google/util/eta";
 import { errorResponse } from "@/app/google/util/navconnect";
 import { pollerStatus } from "@/app/google/util/poller";
 import { latestTripId } from "@/app/google/util/tripStore";
@@ -21,7 +21,10 @@ export async function GET(
   try {
     const rec = await refreshTrip(id);
     if (!rec) return NextResponse.json({ error: "Unknown trip" }, { status: 404 });
-    return NextResponse.json({ ...publicView(rec), polling: pollerStatus(id) });
+    const latest = rec.events.at(-1);
+    const remainingSeconds =
+      rec.lastState === "ARRIVED" ? 0 : latest ? remainingNow(latest, new Date()) : null;
+    return NextResponse.json({ ...publicView(rec), remainingSeconds, polling: pollerStatus(id) });
   } catch (e) {
     return errorResponse(e);
   }

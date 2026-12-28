@@ -1,8 +1,7 @@
 // Drive tab: exercises the Google Navigation Connect backend.
 // destination → POST /google/api/trip → open Maps → poll trip + budget.
-import { useCallback, useEffect, useRef, useState } from "react";
-import { AppState, ScrollView, Switch, Text, View } from "react-native";
-import { useFocusEffect } from "expo-router";
+import { useState } from "react";
+import { ScrollView, Switch, Text, View } from "react-native";
 import {
   Button,
   Field,
@@ -17,12 +16,12 @@ import {
   errorText,
   google,
   type ApiResult,
-  type Budget,
   type CreateTripResponse,
   type TripView,
 } from "@/lib/api";
 import { launchNavigation } from "@/lib/maps";
 import { useSettings } from "@/lib/settings";
+import { usePolling } from "@/lib/usePolling";
 
 const POLL_MS = 15_000; // Google updates roughly every 60 s; 15 s is plenty.
 
@@ -43,37 +42,18 @@ export default function DriveScreen() {
   const [createError, setCreateError] = useState<string | null>(null);
   const [launchError, setLaunchError] = useState<string | null>(null);
   const [tripResult, setTripResult] = useState<ApiResult<TripView> | null>(null);
-  const [budgetResult, setBudgetResult] = useState<ApiResult<Budget> | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [polling, setPolling] = useState(false);
 
   // Always follow the newest trip, however it was made (button or share). The
   // phone keeps no trip state of its own, so a restart mid-drive loses nothing.
-  // Checks when the tab is shown, when the app returns to the foreground, and
-  // after creating a trip. If the newest trip is live, auto-refresh turns on.
-  useFocusEffect(
-    useCallback(() => {
-      let cancelled = false; // ignore replies that land after cleanup
-
-      async function pickUp() {
-        const res = await google.getTrip(baseUrl);
-        if (cancelled || !res.ok || !res.body || typeof res.body !== "object") return;
-        setTripResult(res);
-        if (isLive(res.body as TripView)) setPolling(true);
-      }
-
-      void pickUp();
-      const sub = AppState.addEventListener("change", (state) => {
-        if (state === "active") void pickUp();
-      });
-      return () => {
-        cancelled = true;
-        sub.remove();
-      };
-      // `created` isn't read here; it's listed so a new trip triggers a check.
-      // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [baseUrl, created]),
-  );
+  // Auto-refresh is on while that trip is live, and only while this tab shows.
+  async function refresh() {
+    const res = await google.getTrip(baseUrl);
+    setTripResult(res);
+    if (res.ok && res.body && typeof res.body === "object") setPolling(isLive(res.body));
+  }
+  usePolling(refresh, polling ? POLL_MS : null);
 
   async function createTrip() {
     setBusy("create");
@@ -84,8 +64,8 @@ export default function DriveScreen() {
     if (res.ok && res.body && typeof res.body === "object") {
       const body = res.body as CreateTripResponse;
       setCreated(body);
-      setTripResult(null); // these belonged to the previous trip
-      setBudgetResult(null);
+      setTripResult(null); // this belonged to the previous trip
+      void refresh();
     } else {
       setCreateError(errorText(res));
     }
@@ -104,39 +84,16 @@ export default function DriveScreen() {
     setBusy(null);
   }
 
-  const refresh = useCallback(async () => {
-    const [trip, budget] = await Promise.all([
-      google.getTrip(baseUrl),
-      google.getBudget(baseUrl),
-    ]);
-    setTripResult(trip);
-    setBudgetResult(budget);
-  }, [baseUrl]);
-
   async function refreshNow() {
     setBusy("refresh");
     await refresh();
     setBusy(null);
   }
 
-  // Background polling while the switch is on.
-  const refreshRef = useRef(refresh);
-  refreshRef.current = refresh;
-  useEffect(() => {
-    if (!polling) return;
-    refreshRef.current();
-    const t = setInterval(() => refreshRef.current(), POLL_MS);
-    return () => clearInterval(t);
-  }, [polling]);
-
   const trip = tripResult?.ok ? (tripResult.body as TripView) : null;
   // A newer trip (e.g. a shared place) replaced the one made with the button,
   // so its Maps link must not be launched any more.
   const superseded = !!created && !!trip && trip.tripId !== created.tripId;
-  const budget =
-    budgetResult && (budgetResult.status === 200 || budgetResult.status === 202)
-      ? (budgetResult.body as Budget)
-      : null;
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.scroll}>
@@ -182,7 +139,7 @@ export default function DriveScreen() {
       </Section>
 
       <Section title="3 · Your trip">
-        <TripStatus tripResult={tripResult} budget={budget} live={!!trip && isLive(trip)}>
+        <TripStatus tripResult={tripResult} live={!!trip && isLive(trip)}>
           <View style={[styles.row, { alignItems: "center" }]}>
             <Text style={styles.rowLabel}>Auto-refresh every {POLL_MS / 1000}s</Text>
             <Switch

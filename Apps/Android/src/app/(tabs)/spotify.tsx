@@ -253,7 +253,8 @@ function NowPlayingView({ result }: { result: ApiResult<NowPlaying> | null }) {
 
 function Cover({ uri }: { uri: string | null }) {
   return uri ? (
-    <Image source={{ uri }} style={coverStyle} />
+    // "resize" loads the picture at the size it's shown, not its full size.
+    <Image source={{ uri }} style={coverStyle} resizeMethod="resize" />
   ) : (
     <View style={[coverStyle, { backgroundColor: colors.border }]} />
   );

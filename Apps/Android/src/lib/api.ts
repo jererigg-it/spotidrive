@@ -87,17 +87,8 @@ export type TripView = {
   baseline: EtaSnapshot | null;
   latest: EtaSnapshot | null;
   history: EtaSnapshot[];
-};
-
-export type Budget = {
-  tripId: string;
-  state: string;
-  remainingSeconds?: number;
-  reportedRemainingSeconds?: number;
-  observedAt?: string;
-  etaAt?: string;
-  baselineSeconds?: number | null;
-  error?: string;
+  /** Time left right now, or null before the first estimate. */
+  remainingSeconds: number | null;
 };
 
 export const google = {
@@ -116,8 +107,6 @@ export const google = {
     }),
   getTrip: (base: string, id = "latest") =>
     request<TripView>(base, `/google/api/trip/${encodeURIComponent(id)}`),
-  getBudget: (base: string, id = "latest") =>
-    request<Budget>(base, `/google/api/trip/${encodeURIComponent(id)}/budget`),
 };
 
 // ---- Spotify --------------------------------------------------------------

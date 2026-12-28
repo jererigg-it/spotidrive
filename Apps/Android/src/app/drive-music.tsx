@@ -1,7 +1,7 @@
 // "Use for this drive": choose how a playlist is used. Shuffle it, play it in
 // order from a song you tap, or pick songs. Favourites (★) are kept for the end.
 // This screen only previews what fits; the DJ on the PC makes the real choices.
-import { router, Stack, useFocusEffect, useLocalSearchParams } from "expo-router";
+import { router, Stack, useLocalSearchParams } from "expo-router";
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { FlatList, Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -17,9 +17,11 @@ import {
 } from "@/lib/api";
 import { planPreview } from "@/lib/planPreview";
 import { useSettings } from "@/lib/settings";
+import { usePolling } from "@/lib/usePolling";
 
 const ROOM_REFRESH_MS = 30_000; // each check asks Spotify what's playing
-const TICK_MS = 5_000;
+// The time is shown in minutes, so smaller changes aren't worth redrawing for.
+const ROOM_STEP_MS = 30_000;
 const GOLD = "#D97706";
 
 const MODES: { id: DriveMode; title: string; help: string }[] = [
@@ -31,8 +33,6 @@ const MODES: { id: DriveMode; title: string; help: string }[] = [
   },
   { id: "pick", title: "Pick songs", help: "Tap songs in the order you want to hear them." },
 ];
-
-type Room = { trip: boolean; roomMs: number | null; overlapMs: number; at: number };
 
 export default function DriveMusicScreen() {
   const { baseUrl } = useSettings();
@@ -109,14 +109,39 @@ export default function DriveMusicScreen() {
     (mode === "shuffle" ||
       (mode === "order" && start !== null) ||
       (mode === "pick" && picks.length + favourites.length > 0));
-  const listed = mode !== "shuffle" || showSongs ? songs : [];
+  const listed = mode !== "shuffle" || showSongs ? songs : NO_SONGS;
+
+  // Kept the same between redraws, so only bars that changed are drawn again.
+  const renderSong = useCallback(
+    ({ item }: { item: SearchHit }) => (
+      <SongBar
+        uri={item.uri}
+        name={item.name}
+        artist={item.artist}
+        durationMs={item.duration_ms}
+        share={item.duration_ms / longest}
+        role={preview.roles.get(item.uri) ?? null}
+        number={mode === "pick" ? picks.indexOf(item.uri) + 1 : 0}
+        isStart={mode === "order" && item.uri === start}
+        starred={favourites.includes(item.uri)}
+        tappable={mode !== "shuffle"}
+        onTap={tapSong}
+        onStar={tapStar}
+      />
+    ),
+    [longest, preview.roles, mode, picks, start, favourites, tapSong, tapStar],
+  );
 
   return (
     <View style={styles.screen}>
       <Stack.Screen options={{ title: name || "Drive music" }} />
       <FlatList
         data={listed}
-        keyExtractor={(song) => song.uri}
+        keyExtractor={songKey}
+        // Draw only what's near the screen: a playlist can have 2,000 songs.
+        initialNumToRender={10}
+        maxToRenderPerBatch={8}
+        windowSize={5}
         contentContainerStyle={{ padding: 16, gap: 8 }}
         ListHeaderComponent={
           <View style={{ gap: 12, paddingBottom: 4 }}>
@@ -178,19 +203,7 @@ export default function DriveMusicScreen() {
             {tracks?.ok && songs.length === 0 && <Note>This playlist has no playable songs.</Note>}
           </View>
         }
-        renderItem={({ item }) => (
-          <SongBar
-            song={item}
-            share={item.duration_ms / longest}
-            role={preview.roles.get(item.uri) ?? null}
-            number={mode === "pick" ? picks.indexOf(item.uri) + 1 : 0}
-            isStart={mode === "order" && item.uri === start}
-            starred={favourites.includes(item.uri)}
-            tappable={mode !== "shuffle"}
-            onTap={tapSong}
-            onStar={tapStar}
-          />
-        )}
+        renderItem={renderSong}
         ListFooterComponent={
           listed.length > 0 ? <Note>Song details are provided by Spotify.</Note> : undefined
         }
@@ -221,46 +234,34 @@ type RoomNow = {
   loaded: boolean;
 };
 
-/** How much music still fits: asked every 30 s, counted down in between. */
+/** How much music still fits, asked every 30 s while this screen is showing. */
 function useRoom(baseUrl: string): RoomNow {
-  const [room, setRoom] = useState<Room | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [now, setNow] = useState(() => Date.now());
+  const [room, setRoom] = useState<RoomNow>({
+    value: null,
+    overlapMs: 0,
+    trip: false,
+    error: null,
+    loaded: false,
+  });
 
-  useFocusEffect(
-    useCallback(() => {
-      let cancelled = false;
-      async function load() {
-        const res = await drive.room(baseUrl);
-        if (cancelled) return;
-        if (res.ok && res.body && typeof res.body === "object") {
-          setRoom({ ...res.body, at: Date.now() });
-          setNow(Date.now());
-          setError(null);
-        } else {
-          setError(errorText(res));
-        }
+  usePolling(async () => {
+    const res = await drive.room(baseUrl);
+    setRoom((before) => {
+      if (!res.ok || !res.body || typeof res.body !== "object") {
+        return { ...before, error: errorText(res) };
       }
-      void load();
-      const refresh = setInterval(() => void load(), ROOM_REFRESH_MS);
-      const tick = setInterval(() => setNow(Date.now()), TICK_MS);
-      return () => {
-        cancelled = true;
-        clearInterval(refresh);
-        clearInterval(tick);
-      };
-    }, [baseUrl]),
-  );
-
-  const value =
-    room?.roomMs == null ? null : Math.max(0, room.roomMs - Math.max(0, now - room.at));
-  return {
-    value,
-    overlapMs: room?.overlapMs ?? 0,
-    trip: room?.trip ?? false,
-    error,
-    loaded: room !== null,
-  };
+      const { trip, roomMs, overlapMs } = res.body;
+      const value = roomMs === null ? null : Math.round(roomMs / ROOM_STEP_MS) * ROOM_STEP_MS;
+      const same =
+        before.loaded &&
+        before.error === null &&
+        before.value === value &&
+        before.trip === trip &&
+        before.overlapMs === overlapMs;
+      return same ? before : { value, overlapMs, trip, error: null, loaded: true };
+    });
+  }, ROOM_REFRESH_MS);
+  return room;
 }
 
 /** The bar at the top: your songs, then shuffle, then favourites. */
@@ -313,7 +314,10 @@ function Budget({ room, preview }: { room: RoomNow; preview: ReturnType<typeof p
 }
 
 type SongBarProps = {
-  song: SearchHit;
+  uri: string;
+  name: string;
+  artist: string;
+  durationMs: number;
   /** Length compared with the longest song, 0 to 1. */
   share: number;
   role: "chosen" | "favourite" | "left out" | null;
@@ -328,14 +332,14 @@ type SongBarProps = {
 
 /** One song as a bar: the longer the song, the longer the bar. */
 const SongBar = memo(function SongBar(p: SongBarProps) {
-  const { song, role } = p;
+  const { role } = p;
   const colour =
     role === "chosen" ? colors.accent : role === "favourite" ? GOLD : colors.border;
   const label = p.isStart ? "▶ " : p.number > 0 ? `${p.number}. ` : "";
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
       <Pressable
-        onPress={() => p.onTap(song.uri)}
+        onPress={() => p.onTap(p.uri)}
         disabled={!p.tappable}
         accessibilityRole={p.tappable ? "button" : undefined}
         accessibilityState={{ selected: role !== null }}
@@ -351,10 +355,10 @@ const SongBar = memo(function SongBar(p: SongBarProps) {
             }}
           >
             {label}
-            {song.name} <Text style={{ color: colors.muted }}>· {song.artist}</Text>
+            {p.name} <Text style={{ color: colors.muted }}>· {p.artist}</Text>
           </Text>
           <Text style={styles.note}>
-            {role === "left out" ? "doesn't fit" : formatSeconds(song.duration_ms / 1000)}
+            {role === "left out" ? "doesn't fit" : formatSeconds(p.durationMs / 1000)}
           </Text>
         </View>
         <View
@@ -367,9 +371,9 @@ const SongBar = memo(function SongBar(p: SongBarProps) {
         />
       </Pressable>
       <Pressable
-        onPress={() => p.onStar(song.uri)}
+        onPress={() => p.onStar(p.uri)}
         accessibilityRole="switch"
-        accessibilityLabel={`Favourite: ${song.name}`}
+        accessibilityLabel={`Favourite: ${p.name}`}
         accessibilityState={{ checked: p.starred }}
         style={{ width: 48, height: 48, alignItems: "center", justifyContent: "center" }}
       >
@@ -380,6 +384,9 @@ const SongBar = memo(function SongBar(p: SongBarProps) {
     </View>
   );
 });
+
+const NO_SONGS: SearchHit[] = [];
+const songKey = (song: SearchHit) => song.uri;
 
 function toggled(list: string[], uri: string): string[] {
   return list.includes(uri) ? list.filter((u) => u !== uri) : [...list, uri];

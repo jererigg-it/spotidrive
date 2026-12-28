@@ -55,7 +55,8 @@ export async function GET(request: NextRequest) {
         id: p.id,
         name: p.name,
         tracks: p.items.total,
-        image: p.images?.[0]?.url ?? null,
+        // Largest first, and the app shows a small thumbnail: skip the big one.
+        image: (p.images?.[1] ?? p.images?.[0])?.url ?? null,
       }),
     );
 

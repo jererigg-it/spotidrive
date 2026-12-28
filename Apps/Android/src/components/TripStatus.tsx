@@ -4,24 +4,23 @@ import type { ReactNode } from "react";
 import { useState } from "react";
 import { Text, View } from "react-native";
 import { Button, Note, Row, colors } from "@/components/ui";
-import { errorText, formatSeconds, type ApiResult, type Budget, type TripView } from "@/lib/api";
+import { errorText, formatSeconds, type ApiResult, type TripView } from "@/lib/api";
 
 type Props = {
   tripResult: ApiResult<TripView> | null;
-  budget: Budget | null;
   /** False once the trip has finished or is too old to follow. */
   live: boolean;
   /** Extra controls for testing, shown with the details. */
   children?: ReactNode;
 };
 
-export function TripStatus({ tripResult, budget, live, children }: Props) {
+export function TripStatus({ tripResult, live, children }: Props) {
   const [details, setDetails] = useState(false);
   const trip = tripResult?.ok ? (tripResult.body as TripView) : null;
 
   return (
     <>
-      {trip ? <Summary trip={trip} budget={budget} live={live} /> : <Missing result={tripResult} />}
+      {trip ? <Summary trip={trip} live={live} /> : <Missing result={tripResult} />}
       <Button
         title={details ? "Hide details" : "Show details"}
         onPress={() => setDetails(!details)}
@@ -33,7 +32,7 @@ export function TripStatus({ tripResult, budget, live, children }: Props) {
           <Row label="State" value={trip.state} />
           <Row label="First estimate" value={formatSeconds(trip.baseline?.remainingSeconds)} />
           <Row label="Latest estimate" value={formatSeconds(trip.latest?.remainingSeconds)} />
-          <Row label="Time left now" value={formatSeconds(budget?.remainingSeconds)} />
+          <Row label="Time left now" value={formatSeconds(trip.remainingSeconds)} />
           <Row label="Updates from Google" value={String(trip.history.length)} />
         </View>
       )}
@@ -42,12 +41,12 @@ export function TripStatus({ tripResult, budget, live, children }: Props) {
   );
 }
 
-function Summary({ trip, budget, live }: { trip: TripView; budget: Budget | null; live: boolean }) {
+function Summary({ trip, live }: { trip: TripView; live: boolean }) {
   const { latest } = trip;
   const metres = latest?.remainingDistanceMeters;
   const arrived = trip.state === "ARRIVED";
-  // The budget allows for the time since Google's last update; fall back to that.
-  const seconds = budget?.remainingSeconds ?? latest?.remainingSeconds;
+  // Allows for the time since Google's last update.
+  const seconds = trip.remainingSeconds;
   const moving = live && seconds != null;
 
   return (

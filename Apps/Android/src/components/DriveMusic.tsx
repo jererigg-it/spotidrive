@@ -1,9 +1,8 @@
 // "Drive music": shows what the DJ on the PC is doing, with a Stop button.
 // It's started from a playlist on the Spotify tab. Like the trip, all of its
 // state lives on the backend, so restarting the app doesn't interrupt it.
-import { useCallback, useState } from "react";
-import { AppState, Pressable, Text, View } from "react-native";
-import { useFocusEffect } from "expo-router";
+import { useState } from "react";
+import { Pressable, Text, View } from "react-native";
 import { Button, Note, Row, Section, colors, styles } from "@/components/ui";
 import {
   drive,
@@ -13,6 +12,7 @@ import {
   type DriveMusicStatus,
 } from "@/lib/api";
 import { useSettings } from "@/lib/settings";
+import { usePolling } from "@/lib/usePolling";
 
 const REFRESH_MS = 10_000; // asks our backend only, not Spotify
 
@@ -38,26 +38,7 @@ export function DriveMusic() {
   const [stopping, setStopping] = useState(false);
   const [saving, setSaving] = useState<DriveEnding | null>(null);
 
-  // Refresh only while this tab is showing.
-  useFocusEffect(
-    useCallback(() => {
-      let cancelled = false;
-      async function load() {
-        const res = await drive.musicStatus(baseUrl);
-        if (!cancelled) setResult(res);
-      }
-      void load();
-      const timer = setInterval(() => void load(), REFRESH_MS);
-      const sub = AppState.addEventListener("change", (state) => {
-        if (state === "active") void load();
-      });
-      return () => {
-        cancelled = true;
-        clearInterval(timer);
-        sub.remove();
-      };
-    }, [baseUrl]),
-  );
+  usePolling(async () => setResult(await drive.musicStatus(baseUrl)), REFRESH_MS);
 
   async function stop() {
     setStopping(true);
