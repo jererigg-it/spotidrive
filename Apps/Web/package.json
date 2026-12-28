@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test:google": "node --test test/"
+    "test:google": "node --test \"test/**/*.test.mjs\""
   },
   "dependencies": {
     "@google-cloud/navconnect": "^0.5.0",

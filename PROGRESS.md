@@ -8,7 +8,7 @@ _Last updated 23 Nov 2026 (end of session 1). For the next Claude Code session._
   - PowerShell, and use `curl.exe`.
   - Ask before installs, destructive git/cloud operations, IAM changes, or submitting anything to Google.
   - Never print or commit secrets.
-  - Jerry owns `Apps/Web/src/app/spotify/**`: give hints there, not code.
+  - **Claude may write any code, Spotify side included (Jerry, 28 Dec).** Get his approval before major decisions, explain the code as you go, and let him try fixing breakages first.
 - Jerry wants to be **told about every new file** you create. List them as you go and in your summary.
 - Keep this file up to date as you work.
 
@@ -67,13 +67,171 @@ So the app must be registered/verified in the Cloud Console before **any** trip 
 - **Ordering decision (Jerry, 23 Nov): the Expo Start screen comes last, after both the Google and Spotify backends are complete.** The Spotify backend is Jerry's own work (hints/reviews only).
 - Correction: session 1's work **is committed**, in `2d84d3ae` and `85f66c85` ("handoff before claude"). `HANDOFF_GOOGLE.md` §4/§5 are stale, so treat this file as the current state.
 
+## Session 3 (23 Nov): Android shell + backend test UI
+- Jerry asked for the app shell now (this overrides the earlier "Start screen last" ordering, for a test UI only).
+- Installed (approved): `expo-router`, `react-native-safe-area-context`, `react-native-screens`, `expo-linking`, `expo-constants`, `expo-dev-client`, `expo-intent-launcher`.
+- `package.json`: `main` is now `expo-router/entry`, and there's a new `typecheck` script. `app.json`: `scheme: "spotidrive"`, plus the `expo-router` and `expo-status-bar` plugins. `tsconfig.json`: `@/*` → `src/*`.
+- Removed the scaffold `App.tsx` and `index.ts` (`git rm`).
+- **New files:**
+  - `src/app/_layout.tsx`, `src/app/(tabs)/_layout.tsx`
+  - `src/app/(tabs)/index.tsx` (Drive: create trip → open Maps → poll trip + budget)
+  - `src/app/(tabs)/spotify.tsx` (playing / search / queue)
+  - `src/app/(tabs)/settings.tsx` (base URL + connection check)
+  - `src/lib/api.ts`, `src/lib/maps.ts`, `src/lib/settings.tsx`, `src/components/ui.tsx`
+  - `.env.example` (`EXPO_PUBLIC_API_URL`)
+- **IntentLauncher limitation (read from its Kotlin source):** `packageName` is only used together with `className`, so we can't `setPackage("com.google.android.apps.maps")`. `maps.ts` sends `ACTION_VIEW` + `EXTRA_REFERRER_NAME` only. If Google rejects it, write a local Kotlin module.
+- **Spotify from the phone won't authenticate:** tokens live in httpOnly cookies set by the callback on `127.0.0.1` in the PC browser. Expect 400 from the phone. This is Jerry's area; hint only.
+- Verified: `tsc --noEmit` clean, `expo export --platform android` bundles, `expo-doctor` 20/20. Lint not run (`expo lint` would install ESLint config; ask first).
+- **Native build works (23 Nov).** It's installed on Jerry's Galaxy A52s (`R5CR81ZXDSK`) and the Drive tab renders from Metro. The APK is signed with the personal keystore (SHA-1 `09:0E:FA:…:AB:AF`, confirmed by apksigner).
+- **Windows path-length fix:** new plugin `Apps/Android/plugins/withShortCxxDir.js` (in `app.json`). It hooks into `settings.gradle` with `gradle.beforeProject`:
+  - Moves every module's CMake staging dir to `%USERPROFILE%\.cxx\spotidrive\<module>`.
+  - Pins **SDK CMake 4.1.2** (ninja 1.12.1, long-path aware).
+  - Why: with CMake 3.22.1 (ninja 1.10.2), worklets failed at a 260-char directory, and gesture-handler object paths are over 260 chars on their own. Windows `LongPathsEnabled` was already 1.
+  - Jerry installed CMake 4.1.2 via Android Studio.
+  - Dead ends: `subst X:` (Node realpaths back to `C:` → "different roots" codegen error); setting it from root `build.gradle` ("too late to set buildStagingDirectory").
+- Build commands (Git Bash). Set `JAVA_HOME` to Android Studio `jbr` and `ANDROID_HOME`, then:
+  - `npx expo prebuild --clean --platform android`
+  - `cd android && ./gradlew.bat :app:assembleDebug -PreactNativeArchitectures=arm64-v8a`
+  - `adb install -r app/build/outputs/apk/debug/app-debug.apk`
+  - `adb reverse tcp:8081 tcp:8081`
+  - `npx expo start --dev-client --localhost`
+  - (`npx expo run:android --device` should work too, now that the plugin is in place.)
+- `Apps/Android/.env.local` (new, gitignored): `EXPO_PUBLIC_API_URL=http://10.0.0.117:3000` (PC Wi-Fi IP).
+- **Phone ↔ PC works (23 Nov).** Backend: `npx next dev -H 0.0.0.0 -p 3000` in Apps/Web. The phone's Drive tab got `404 "No trips yet"` from `trip/latest` and `trip/latest/budget` (~215 ms).
+  - No new firewall rule was needed. Windows already has two inbound Allow rules for `C:\program files\nodejs\node.exe`, on the **Public** profile, all ports (probably from an earlier "allow access" prompt).
+  - The Wi-Fi network is categorised as Public.
+  - Hardening option, Jerry's call: make home Wi-Fi Private and narrow the Node rule to Private + LocalSubnet. As things stand, any Node server on any port is reachable on public Wi-Fi.
+- **NavConnect verification appears APPROVED (23 Nov).** A trip created from the phone returned `POST /google/api/trip 201`, and then `trip/latest` and `trip/latest/budget` returned 200. Stored as `Apps/Web/data/trips/0883f0d8-….json`. Before approval this was a 403.
+- The test trip has a baseline and is now `SUSPENDED`, so Maps launched with the IntentLauncher referrer (no `setPackage`) and Google accepted it. A Kotlin launcher is probably unnecessary. Still to confirm with Jerry: did an app chooser appear?
+
+## Session 4 (26 Nov): server-side trip poller
+- Problem: snapshots were only stored when something called `GET /trip/...`. During a drive the app is in the background (timers paused), and GetTrip only returns the current state, so updates were lost.
+- **New files:**
+  - `Apps/Web/src/app/google/util/pollPolicy.ts`: pure rules.
+    - Every 30 s while ENROUTE, 120 s when NEW/SUSPENDED.
+    - Stops on ARRIVED/FAILED/CLIENT_ERROR, at token expiry (else created + 12 h), on gRPC NOT_FOUND, or after 20 errors in a row.
+    - Exponential backoff, capped at 10 min.
+    - Optional `NAVCONNECT_POLL_SECONDS` (active interval; idle = 4×).
+  - `Apps/Web/src/app/google/util/poller.ts`: setTimeout loop per trip.
+    - State on `globalThis`, so dev hot-reloads don't duplicate timers. In-process: assumes a single server.
+    - Logs `[poller] <id8> …`.
+  - `Apps/Web/src/instrumentation.ts`: on server start, resumes polling for non-terminal, unexpired trips (not awaited).
+  - `Apps/Web/test/pollPolicy.test.mjs`.
+- **Changed:**
+  - `POST /google/api/trip` starts polling.
+  - `GET /google/api/trip/{id}` adds a `polling` status object (null if not polled since server start).
+  - `tripStore.ts` gets `listTripIds()`.
+  - `trips.ts` uses `TERMINAL_STATES` from pollPolicy.
+  - `.env.example` documents `NAVCONNECT_POLL_SECONDS`.
+- **Fixed:** `npm run test:google` was broken on Node 24.20 (`node --test test/` no longer takes a directory). It's now `node --test "test/**/*.test.mjs"`.
+- Verified:
+  - 14/14 tests, `tsc` clean, eslint clean on the google code, `npm run build` OK.
+  - Live smoke test on `next dev -p 3007` with a throwaway trip record. On startup it resumed only that trip (the real 23 Nov trip was skipped as expired). One real GetTrip → NOT_FOUND → poller stopped. Throwaway record deleted afterwards.
+  - Not yet tested on a real moving trip.
+- Note: the poller only runs while `next dev`/`next start` is running on the PC. Keep it running for the whole drive.
+- Next: PoC drive. Create trip → Maps → consent → drive → expect `[poller] … ENROUTE Ns left (event #n)` lines and a growing `history`, ending in ARRIVED.
+
+## Session 4b (26 Nov): "Share to SpotiDrive"
+- Why: NavConnect only reports trips our backend creates and launches with a token. A navigation started by hand in Maps/Waze can't be detected. Alternatives were discussed with Jerry: reading Maps' notification (fragile; Play restrictions) and accessibility/Android Auto (not viable). Share-to-app chosen.
+- **Works (verified on the A52s, 26 Nov):** Google Maps → place → Share → SpotiDrive created trip `9c3dca4c` to a petrol station, reopened Maps navigating, and the poller started.
+- **Backend:**
+  - `POST /google/api/trip` also accepts `{shared}` (≤2000 chars), and the response now includes `destination` and `resolvedFrom`.
+  - Errors: 422 if no place is found, 502 if link resolution fails.
+  - New `util/share.ts` (pure). Order: coordinates in a URL (Waze `ll=`, Google `!3d!4d` pin, `@lat,lng`, `q=`/`query=`/`destination=`) > name/address text > URL query/place name > short link.
+  - New `util/shareResolve.ts` follows `maps.app.goo.gl` redirects by hand. Every hop must be https and on Google hosts (`isGoogleHost`: anchored google.<com|cc|co.cc|com.cc>), max 5 hops, 8 s timeout.
+  - A test caught `google.com.evil.example` passing the first, looser regex. Fixed.
+  - `test/share.test.mjs`: 24/24 tests total.
+- **App:**
+  - Installed `expo-sharing` (approved). Plugin `["expo-sharing", {android: {enabled: true, singleShareMimeTypes: ["text/plain"]}}]`.
+  - `package.json` `overrides: {"react-dom": "19.3.0"}`. npm ERESOLVE'd because the optional web-only react-dom@19.3.1 wants react ^19.3.1 while Expo pins 19.3.0.
+  - **Don't use `--legacy-peer-deps`:** it silently removed reanimated, worklets and gesture-handler.
+  - New `src/app/share.tsx`: Share screen. Sends `{shared}`, clears the payload on success, launches Maps automatically.
+  - New `src/app/+native-intent.ts`: `spotidrive://expo-sharing` → `/share` (warm start), with a `__DEV__` log.
+  - Root `_layout.tsx` `OpenShareScreen`: checks `useIncomingShare()` and pushes `/share` once per text. Needed because on a **cold start the dev-client launcher swallows the link** (the app opens at `spotidrive:///`) while expo-sharing still holds the payload.
+  - Dev build only: a cold-start share first shows the dev launcher; tap the recent server.
+  - `.env.local` is now `EXPO_PUBLIC_API_URL=http://127.0.0.1:3000`, used with `adb reverse tcp:3000 tcp:3000` (USB). The PC's Wi-Fi IP changed (10.0.0.117 → 10.187.154.182), which broke the first attempt.
+- **Mistake during testing:** an adb test share "zzcold" was accepted as an address (any text ≥3 chars is) and created a real throwaway trip (`7b3f3848`), opening Maps. Its local record was deleted, so the poller stops on its next tick. Use 2-char junk ("zz" → 422) for harmless tests.
+- **Bigger issue for real drives:** away from home the phone can't reach a backend running on the PC's LAN. Trip creation has to happen while connected; the poller runs on the PC regardless. The Spotify side during a drive will need the backend reachable (tunnel or hosting). Decide later.
+
+## Session 5 (4 Dec): Spotify error handling, playlists, polish
+- Coaching session: Jerry converted `playing`/`queue`/`search` to the new error helper himself (with reviews), and started the playlists route. He ran `next dev` himself for the first time and logged in from the PC browser. At his request Claude wrote the pieces listed below as "(Claude)".
+- **Error helper** `spotify/util/respond.ts` (new, Claude): `problem(kind, message?, status?)` with kinds `not_logged_in` 401, `bad_input` 400, `spotify_failed` 502, `nothing_playing` 204 (no body); `fromSpotify(res)` maps Spotify 401 → 401, 429 → 429, else 502, including Spotify's message. Every error body is `{ error, code }`. All routes use guard clauses: input → token → Spotify → `!ok` → success.
+- **Playlists** `GET /spotify/api/playlists[?q=]` (new; Jerry started, Claude finished): pages through `/me/playlists` (50/page, cap 20 pages), keeps playlists owned by `/me` or collaborative with >0 tracks (dev mode returns 403 on `/playlists/{id}/items` for merely followed ones), optional case-insensitive name filter. Returns `{ id, name, tracks, image }[]`. Login scopes now include `playlist-read-private playlist-read-collaborative`.
+- **Types** `spotify/util/types.ts` (new): `SpotifyUser`, `SpotifyPlaylist`, `SpotifyPage<T>`, `PlaylistSummary`, `SpotifyTrack`, `TrackSummary`, `toTrackSummary()`. Replaced Jerry's `util/SpotifyPlaylist.ts` (removed).
+- **Polish (Claude):**
+  - Callback: handles `?error=access_denied`, checks `data.ok` before storing cookies (it used to store `undefined`), no longer echoes tokens to the browser (returns `{ loggedIn, scope }`).
+  - `state`: `/login` sets an httpOnly `spotify_state` cookie (10 min); the callback requires a match and deletes it.
+  - `refresher.ts`: on `invalid_grant` deletes the dead refresh cookie; other refresh failures keep it; returns `undefined` → routes answer 401.
+  - `cook.ts`: adds `removeCook()`.
+  - `search`: typed (no `any`), returns `duration_ms`, smallest album image or `null`.
+  - `queue` is now **POST** (GET → 405). App `api.ts` updated: `queue` uses POST, `SearchHit` has `duration_ms`/`img: string | null`, new `spotify.playlists()` + `PlaylistSummary` type.
+- Verified: web + app `tsc` clean, eslint clean on `spotify/**`. Smoke-tested without cookies on Jerry's running `next dev`: login sets `spotify_state` + 307; bad state → 400; denied → 401; queue GET → 405, POST without track → 400, without login → 401; search/playlists without login → 401. **Logged-in paths (search, playlists paging, queue POST) not yet re-checked after the polish**; log in again first (the state cookie is new).
+- Session ended with route 2 briefed but not started (Jerry's to write). Next 16 dynamic params: `GET(_req, ctx: RouteContext<"/spotify/api/playlists/[id]">)` then `const { id } = await ctx.params` (see `node_modules/next/dist/docs/01-app/03-api-reference/03-file-conventions/route.md`). Nothing from session 5 is committed yet.
+- Still to do on the Spotify side: route 2 `GET /spotify/api/playlists/[id]` (tracks via `/playlists/{id}/items`, paging, skip null/local/episodes, use `toTrackSummary`); tokens on the phone (depends on the backend-access decision); budget-fitting design.
+
+## Session 6 (15–19 Dec): Spotify side finished (bar phone testing)
+- Session 5 work was committed as `c214829c`. Jerry re-checked all logged-in routes on the PC: all fine.
+- **Route 2** `GET /spotify/api/playlists/[id]` (new; Jerry wrote it, Claude added the id regex): validates a 22-char base-62 id → token → pages `/v1/playlists/{id}/items?limit=100` (cap 20 pages) → drops local files, null items and episodes → `TrackSummary[]`. New type `SpotifyPlaylistItem { is_local; item: SpotifyTrack | null | {type:"episode"} }`. Tested: own, collaborative and followed-by-others playlists work; bad id → 400.
+- **Finding:** followed playlists by other users ARE readable; Spotify-made playlists return **404**. So `/spotify/api/playlists` now filters `owner.id !== "spotify"` (plus >0 tracks) and no longer calls `/me` (Jerry's change).
+- **Logout** `POST /spotify/api/logout` (new, Claude at Jerry's request): deletes the token file and any Spotify cookies, 204. Spotify has no revoke API; the app links to spotify.com/account/apps.
+- **`not_found`** kind in `respond.ts` (404, "Not available"); `fromSpotify` maps Spotify 404 to it without Spotify's misleading "Resource not found" text.
+- **Tokens moved to the backend** (Claude, explained step by step): new `spotify/util/tokenStore.ts` keeps `{access, refresh, expiresAt}` in `Apps/Web/data/spotify-tokens.json` (gitignored via `Apps/Web/data/`, atomic write via tmp + rename). Callback saves there; `refresher.ts` reads it, refreshes 60 s early, keeps the old refresh token if Spotify doesn't rotate it, clears the file on `invalid_grant`. Login still happens once from the PC browser on 127.0.0.1; the `spotify_state` cookie stays a cookie. Single user: anyone who can reach the backend uses these tokens. `util/currDate.ts` was unused afterwards and deleted (Jerry's OK).
+- **App** (`Apps/Android`): `api.ts` gains `playlistTracks`, `logout`, `spotifyWebUrl`, `SPOTIFY_MANAGE_APPS_URL`; Spotify tab rewritten: playlist picker → tracks (count, total length, first 100 listed, queue each), Open-in-Spotify links, Disconnect + Spotify apps page, "provided by Spotify" credit (Spotify logo still needed before any release).
+- Verified: web `tsc` + eslint on `spotify/**` clean; app `tsc` clean. App ESLint isn't installed (not added). Later, Jerry tested re-login (token file created), then the phone over adb reverse and over Tailscale on mobile data: playlists, show-all tracks, queue + banner and Now playing all work. Disconnect from the phone not yet confirmed.
+- App extras: Now playing parsed into name/artist/album; "Added to queue" toast + tap lock; playlists over 100 tracks get a "Show the other N tracks" button.
+- Jerry built and installed the development build on the A52 himself. Jerry committed the work (`1aa93bfa`, `0a7219a0`).
+
+## Session 7 (20 Dec UTC): proof-of-concept drive
+Backend + Metro on the PC, A52 on Tailscale over mobile data.
+- **With Android Auto connected, the trip never linked.** Trips `7c0bd6bd` and `a16fcafb` stayed `NEW` (no readings over 20 min of polls, no errors). Android also killed and restarted SpotiDrive in the background (Metro showed a second `initial=true` launch), so the app lost the current trip.
+- **Phone only (Android Auto disconnected), trip `42505493` linked** (Maps showed the SpotiDrive link). Created 03:26:48Z, first reading 71 s later, `ARRIVED` at 03:45:26Z. 19 stored readings:
+  - Google refreshes the estimate about once a minute (plus off-cycle updates at a reroute and at arrival). We poll every 30 s and store only new estimates, so readings sit ~61 s apart; we saw each one 1–29 s after Google made it.
+  - Parked for ~8 min first: remaining time sat at 583–620 s while the ETA slid ~9 min later. Then a jump in distance (5556 → 6778 m) as the route was recalculated leaving the car park, then a steady countdown to 0.
+  - Drive ≈ 9.5 min against a 607–614 s estimate at departure: accurate. Near the end the estimate ran 1–2 min long (194 s held for a minute at a stop, then 194 → 52 s in one reading); arrival recorded at 28 m out with 0 s left.
+  - Not confirmed: the poller's "stopped" log line (the terminal had closed before the review). The trip file's `lastState` is `ARRIVED`, which the poll policy treats as terminal.
+- **What this means for budgeting:** plan from `remainingSeconds`, never a fixed ETA (it slides while parked); re-plan on each new reading; expect ~60 s granularity and sudden drops near the end, so keep a small buffer rather than filling to the second.
+- Follow-ups: (1) Android Auto: test starting the trip linked on the phone first, then plugging in; if it still breaks, try a native launcher with `setPackage` + `pendingIntent` as in Google's sample. (2) Drive tab now always follows the newest trip (Jerry's decision, 21 Dec): checks `trip/latest` when the tab is shown, on return to the foreground and after creating a trip, and turns auto-refresh on if that trip is live (NEW/ENROUTE/SUSPENDED, under 12 h old). The Settings address isn't saved across restarts, so the default (`EXPO_PUBLIC_API_URL` in `Apps/Android/.env.local`) must be the PC's Tailscale address, not `127.0.0.1`; changed 28 Dec. **Written and type-checked, not yet tested on the phone.** (3) Stale trip files `7c0bd6bd`, `a16fcafb` deleted (Jerry's OK). (4) Shared secret: done, see session 8. (5) Then budgeting design.
+
+- New file `HANDOFF_SOCIALS.md` (21 Dec): plain-language project state for social media work: what can be claimed, naming and Spotify user limits, privacy checks for posts.
+
+## Session 8 (28 Dec): shared secret on the backend
+- New `Apps/Web/src/proxy.ts` (Next 16's middleware) checks an `x-app-secret` header on **every** request, Google and Spotify alike. Blocked by default; only `/`, `/favicon.ico`, `/_next/*`, `/spotify/api/login` and `/spotify/api/callback` are open. Missing/wrong secret → 403; `APP_SECRET` not set → 500 (fails closed).
+- The value lives in `APP_SECRET` (`Apps/Web/.env.local`) and `EXPO_PUBLIC_APP_SECRET` (`Apps/Android/.env.local`), both gitignored, and must match. The app adds the header in `request()` in `lib/api.ts`. Restart both servers after changing it (Metro with `--clear`).
+- Opening API routes in the PC browser now gives 403; use `curl.exe` with the header.
+- Limit: `EXPO_PUBLIC_` values are built into the app and can be extracted. Fine for personal use; a public release needs per-user login.
+- Verified on a temporary server: no/wrong secret → 403 (including path tricks), login still redirects, right secret → 200 locally and over the Tailscale address. **Not yet tested from the phone.**
+
+### Budgeting, part 1: the song picker (28 Dec)
+- **Jerry's decisions:** (1) queue one song at a time, shortly before the current one ends, since Spotify can't remove queued songs; runs on the backend like the trip poller. (2) Shuffle for most of the drive, then fit the last few songs. (3) If it can't land exactly, finish a little **late** (they can wait in the car), not early.
+- New `Apps/Web/src/app/drive/util/songPicker.ts`: `pickNext(gapMs, pool, played)` returns the next song or null. Pure logic. Aims to end **on arrival** (`TARGET_LATE_MS = 0`; it was 20 s late, but Google's estimate ran up to ~100 s long near the end of trip `42505493`, so that drive simulated at 1-2 min late; now 38-71 s). Jerry will tune it after more test drives. Counts early as twice as bad, plans up to 3 songs ahead but only commits to the first.
+- New `Apps/Web/test/songPicker.test.mjs` (run by `npm run test:google`): simulates 500 random drives per scenario with made-up songs, including the timings of trip `42505493`.
+
+### Budgeting, part 2: the DJ loop and app controls (28 Dec)
+- **Jerry's decision:** after the last song, pause only once Google says ARRIVED, at the end of the song then playing. Still driving → Spotify carries on.
+- New `drive/util/djSteps.ts`: timing rules with everything external passed in. Picks 15 s before a song ends using a fresh GetTrip; sleeps up to 30 s otherwise (15 s when under 2 min remain); one queue per song; never re-queues after a timeout. No estimate yet → keeps queueing.
+- New `drive/util/dj.ts`: the timer, real Spotify/Google wiring, 429 `Retry-After` handling, gives up after 10 errors. In memory only, so **restarting the backend stops it**. Follows the newest trip.
+- New `drive/api/music/route.ts`: GET status, POST `{playlistId, name}` start (409 without a live trip), DELETE stop. Logging out of Spotify stops it too.
+- New `spotify/util/player.ts` (current song, queue, pause) and `spotify/util/playlistTracks.ts` (moved out of the playlist route, now shared).
+- App: "Use for this drive" on a picked playlist (Spotify tab); new `components/DriveMusic.tsx` status + Stop on the Drive tab.
+- New `test/djSteps.test.mjs`: whole pretend drives. 56 tests pass; `tsc`, web eslint and `next build` clean; routes checked on a temporary server.
+- **Drive log** (Jerry asked, for test drives): new `drive/util/driveLog.ts` writes one JSON-lines file per drive to `Apps/Web/data/drives/` (gitignored). Times and counts only, never song names or ids (Spotify terms), so it is safe to read here. The `finished` line has `lateMs` (our last song’s end minus Google’s own arrival time; negative = early) and `cutShort` (skipped or paused, so it doesn’t count). The Drive tab shows the same result in words. Use it to tune `TARGET_LATE_MS`.
+- **Endings to compare on test drives** (Jerry’s idea): the Drive tab has a pick-one list, saved on the PC in `data/drive-ending.json` (`drive/util/endingChoice.ts`, route `PATCH /drive/api/music {ending}`), can be changed mid-drive, and written to the drive log. `pause` = stop after our last song even if still driving (the DJ stays on to measure it); `continue` = never pause; `arrive` = pause once arrived, after the current song (default); `arrive-quick` = same, but cut off a Spotify song that was under 30 s in on arrival. **Once Jerry picks one, delete the others.**
+- 28 Dec: Jerry rotated the Spotify client secret; `SPOTIFY_CLIENT_SECRET` updated and accepted by Spotify. A new app secret was generated in both `.env.local` files, so start Metro with `--clear` once.
+- **Not tested:** real queueing and pausing (would have changed Jerry's playback), and anything on the phone.
+- Known limits: something must already be playing in Spotify; if the music ends just before ARRIVED, one more full song plays before the pause (about a third of simulated drives end a few seconds early when aiming for on arrival); songs already in the user's own queue play first.
+
 ## Decisions (confirmed by Jerry, 23 Nov)
+- **The repo is public (28 Dec):** Jerry wants it for his portfolio. Never put real addresses, destinations or trip details in notes, tests or commits. Two addresses were scrubbed from the `dev-main` history before merging, so its commit ids from 26 Nov onwards changed.
+- **Who writes the code (28 Dec):** Claude, across the whole app. Jerry directs: he approves major decisions, gets the code explained, and has the first try at fixing anything that breaks. Replaces the hints-only rule for the Spotify code.
 - Android package: **`com.jererigg.spotidrive`**
 - Expo app: new, scaffolded in `Apps/Android`
 - ETA storage: append-only JSON, one file per trip in `Apps/Web/data/trips/` (gitignored)
 - Token Creator on the service account: granted
 - Spotify secret: untracked, moved to `.env.local`
 - Verification form: Jerry fills it, Claude reviews before submit
+- **App ID (4 Dec):** keep `com.jererigg.spotidrive`. The old `com.jerryrig.spottydrive` from earlier notes isn't used anywhere.
+- **Maps launch (4 Dec):** no app chooser appeared; the IntentLauncher went straight into Google Maps. No Kotlin launcher needed.
+- **Backend access (19 Dec):** Tailscale for now (private network between Jerry's phone and PC; PC stays the server). Proper hosting (database, per-user Spotify login, scheduled ETA polling) only when other people will use the app. Nothing installed yet.
 - Still open: Android build route. Local `npx expo run:android` is viable: Android Studio, the SDK at `%LOCALAPPDATA%\Android\Sdk`, adb and Java are installed, and there's no EAS CLI. Recommend local; confirm with Jerry.
 
 ## Done
@@ -112,7 +270,7 @@ So the app must be registered/verified in the Cloud Console before **any** trip 
    - Don't break Spotify's `127.0.0.1` redirect.
    - The Google endpoints have no auth. Acceptable for a LAN proof of concept, but note it.
 4. After approval: proof-of-concept drive. Create a trip, launch Maps, accept consent, drive, and confirm at least one ETA update is stored.
-5. Commit only when Jerry asks (branch `dev-main`). Nothing from this session is committed.
+5. Commit only when Jerry asks (branch `dev-main`). _(Stale: sessions 3, 4 and 4b are committed and pushed as `37023bed`, `aa834dcd`, `7114159c`; checked 4 Dec. See `NEXT_SESSION.md` for the current plan.)_
 
 ## Navigation Connect facts confirmed this session (docs, 23 Nov)
 - CreateTrip: `POST v1/projects/{project}/trips?tripId=<uuid>`, body `{ androidAppId, config }`. No destination field: the destination goes only in the launch URL.

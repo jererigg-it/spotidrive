@@ -1,8 +1,7 @@
 import { getTrip, stateName } from "./navconnect";
 import { snapshotFromTrip, type TripLike } from "./eta";
+import { TERMINAL_STATES as TERMINAL } from "./pollPolicy";
 import { appendSnapshot, readRecord, type TripRecord } from "./tripStore";
-
-const TERMINAL = new Set(["ARRIVED", "FAILED", "CLIENT_ERROR"]);
 
 /**
  * Pulls the trip from Google (GetTrip) and appends a snapshot if it carries a

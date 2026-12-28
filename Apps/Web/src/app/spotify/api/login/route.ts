@@ -1,24 +1,33 @@
 import { randomInt } from "node:crypto";
-import {clientID, redirectLink} from "@/../secret/details"
+import { NextResponse } from "next/server";
+import { clientID, redirectLink } from "@/../secret/details";
+import { registerCook } from "@/app/spotify/util/cook";
 
-export async function GET(request: Request) {
-  const client_id = clientID; 
-  const redirect = redirectLink;
+const SCOPES = [
+  "user-modify-playback-state",
+  "user-read-currently-playing",
+  "streaming",
+  "playlist-read-private",
+  "playlist-read-collaborative",
+].join(" ");
+
+export async function GET() {
   const state = generateRandomString(16);
-  const scope = 'user-modify-playback-state user-read-currently-playing streaming';
+
   const url = new URL("https://accounts.spotify.com/authorize");
-  const params = new URLSearchParams({
-    response_type: 'code',
-    client_id: client_id,
-    scope: scope,
-    redirect_uri: redirect,
-    state: state
-  })
+  url.search = new URLSearchParams({
+    response_type: "code",
+    client_id: clientID,
+    scope: SCOPES,
+    redirect_uri: redirectLink,
+    state: state,
+  }).toString();
 
-  url.search = params.toString();
+  // Remember the state so the callback can check Spotify sent back the same one
+  // (stops someone else's login being slipped into this browser). 10 minutes.
+  await registerCook("spotify_state", state, undefined, 600);
 
-
-  return Response.redirect(url)
+  return NextResponse.redirect(url);
 }
 
 function generateRandomString(length: number): string {
@@ -28,6 +37,4 @@ function generateRandomString(length: number): string {
     { length },
     () => characters[randomInt(characters.length)],
   ).join("");
-
-
 }

@@ -4,6 +4,7 @@
 import { NextResponse } from "next/server";
 import { isTripId } from "@/app/google/util/eta";
 import { errorResponse } from "@/app/google/util/navconnect";
+import { pollerStatus } from "@/app/google/util/poller";
 import { latestTripId } from "@/app/google/util/tripStore";
 import { publicView, refreshTrip } from "@/app/google/util/trips";
 
@@ -20,7 +21,7 @@ export async function GET(
   try {
     const rec = await refreshTrip(id);
     if (!rec) return NextResponse.json({ error: "Unknown trip" }, { status: 404 });
-    return NextResponse.json(publicView(rec));
+    return NextResponse.json({ ...publicView(rec), polling: pollerStatus(id) });
   } catch (e) {
     return errorResponse(e);
   }

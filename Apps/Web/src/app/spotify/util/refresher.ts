@@ -1,54 +1,56 @@
-import { cookies } from "next/headers";
 import { clientID, clientSecret } from "@/../secret/details";
-import { registerCook } from "@/app/spotify/util/cook";
-import { curDate } from "@/app/spotify/util/currDate";
+import { clearTokens, readTokens, saveTokens } from "@/app/spotify/util/tokenStore";
 
-export async function RefreshToken() {
-  const expire = curDate(6);
-  const cookieHold = await cookies();
-  const accessToken = cookieHold.get("access");
-  if(accessToken!==undefined){
-    return accessToken.value;
+// Refresh a minute early, so a token can't expire between this check and
+// the Spotify call that uses it.
+const EARLY_MS = 60_000;
+
+/**
+ * Returns a usable access token, refreshing it if it has expired. Returns
+ * undefined when the user has to log in again: no saved tokens, or Spotify
+ * refused the refresh token (revoked / expired / app access removed).
+ */
+export async function RefreshToken(): Promise<string | undefined> {
+  const tokens = await readTokens();
+  if (tokens === null) {
+    return undefined;
   }
 
-  const refreshToken = cookieHold.get("refresh");
-  const url = "https://accounts.spotify.com/api/token";
-
-  if (refreshToken === undefined) {
-    return;
+  if (Date.now() < tokens.expiresAt - EARLY_MS) {
+    return tokens.access;
   }
 
-  const bodyParams = new URLSearchParams({
-    refresh_token: refreshToken.value,
-    grant_type: "refresh_token",
-  });
-
-  const payload = {
+  const data = await fetch("https://accounts.spotify.com/api/token", {
     method: "POST",
     headers: {
       "Content-Type": "application/x-www-form-urlencoded",
       Authorization:
-        "Basic " +
-        Buffer.from(clientID + ":" + clientSecret).toString("base64"),
+        "Basic " + Buffer.from(clientID + ":" + clientSecret).toString("base64"),
     },
-    body: bodyParams,
-  };
+    body: new URLSearchParams({
+      refresh_token: tokens.refresh,
+      grant_type: "refresh_token",
+    }),
+  });
 
-  const data = await fetch(url, payload);
-  const reply = await data.json();
-
-  if (data.ok) {
-    await registerCook(
-      "access",
-      reply.access_token,
-      undefined,
-      reply.expires_in,
-    );
-    if (reply.refresh_token !== undefined) {
-      await registerCook("refresh", reply.refresh_token, expire, undefined);
+  if (!data.ok) {
+    const reply = await data.json().catch(() => ({}));
+    // invalid_grant = the refresh token is dead; drop the tokens so we stop
+    // retrying on every request. Other failures (Spotify down) keep them.
+    if (reply.error === "invalid_grant") {
+      await clearTokens();
     }
-    return reply.access_token;
+    console.warn("[spotify] token refresh failed:", data.status, reply.error ?? "");
+    return undefined;
   }
 
-  console.log(reply.error);
+  const reply = await data.json();
+  await saveTokens({
+    access: reply.access_token,
+    // Spotify sometimes rotates the refresh token: keep the new one if sent,
+    // else the one we already have.
+    refresh: reply.refresh_token ?? tokens.refresh,
+    expiresAt: Date.now() + reply.expires_in * 1000,
+  });
+  return reply.access_token;
 }
