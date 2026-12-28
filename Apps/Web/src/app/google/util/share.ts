@@ -59,6 +59,8 @@ export function destinationFromUrl(raw: string): { destination: string; source: 
   const isGoogle = isGoogleHost(host);
   if (!isGoogle) return null;
 
+  if (url.pathname.startsWith("/maps/dir/") && url.pathname !== "/maps/dir/") return endOfRoute(url.pathname);
+
   const href = decodeURIComponent(url.href);
   const pin = href.match(/!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/);
   if (pin) {
@@ -82,6 +84,31 @@ export function destinationFromUrl(raw: string): { destination: string; source: 
     if (name) return { destination: name, source: "query" };
   }
   return null;
+}
+
+/**
+ * Where shared directions end. The path is /maps/dir/<start>/<stops>/<end>,
+ * then maybe @<middle of the map> and data=<details of each, in order>.
+ */
+function endOfRoute(path: string): { destination: string; source: ShareParse["source"] } | null {
+  const parts = path.slice("/maps/dir/".length).split("/");
+  const extras = parts.findIndex((part) => part.startsWith("@") || part.startsWith("data="));
+  const stops = extras === -1 ? parts : parts.slice(0, extras);
+  const name = decodeURIComponent((stops.at(-1) ?? "").replace(/\+/g, " ")).trim();
+  if (!name) return null; // no end chosen yet
+
+  const typed = latLngFromPair(name);
+  if (typed) return { destination: typed, source: "coordinates" };
+
+  const data = parts.find((part) => part.startsWith("data=")) ?? "";
+  const pins = [...data.matchAll(/!3d(-?[\d.]+)!4d(-?[\d.]+)|!1d(-?[\d.]+)!2d(-?[\d.]+)/g)];
+  const last = pins.at(-1);
+  // Another place after the last pin means that pin belongs to an earlier stop.
+  if (last && !/!1[ms]/.test(data.slice(last.index + last[0].length))) {
+    const at = formatLatLng(Number(last[1] ?? last[4]), Number(last[2] ?? last[3]));
+    if (at) return { destination: at, source: "coordinates" };
+  }
+  return { destination: name, source: "query" };
 }
 
 export function isShortLink(raw: string): boolean {

@@ -53,6 +53,25 @@ test("full Google Maps URL: query params and place names", () => {
   });
 });
 
+test("shared directions: where they end, not where they start", () => {
+  const dir = (path) => destinationFromUrl("https://www.google.com/maps/dir/" + path)?.destination ?? null;
+  const TOWER = "!1m5!1m4!1s0x1:0x2!8m2!3d51.044308!4d-114.063091";
+  const ZOO = "!1m5!1m4!1s0x3:0x4!8m2!3d51.0459!4d-114.023673";
+  // As Google Maps on Android shares it (28 Dec 2026).
+  assert.equal(dir(`Calgary+Tower/Calgary+Zoo/data=!4m14!4m13${TOWER}${ZOO}!3e2?utm_source=x`), "51.0459,-114.023673");
+  // From "your location", which has no place of its own.
+  assert.equal(dir(`/Calgary+Zoo/data=!4m9!4m8!1m0${ZOO}!3e3`), "51.0459,-114.023673");
+  // The website's format: longitude first, plus the middle of the map.
+  assert.equal(dir("Calgary+Tower/Calgary+Zoo/@51.04,-114.04,14z/data=!4m14!4m13!1m5!1m1!1s0x1:0x2!2m2!1d-114.063091!2d51.044308!1m5!1m1!1s0x3:0x4!2m2!1d-114.023673!2d51.0459!3e2"), "51.0459,-114.023673");
+  // The end has no coordinates: use its name, never the start's coordinates.
+  assert.equal(dir(`Calgary+Tower/Calgary+Zoo/data=!4m10!4m9${TOWER}!1m1!1s0x3:0x4!3e2`), "Calgary Zoo");
+  assert.equal(dir("Calgary+Tower/51.0459,-114.023673/@51.04,-114.04,14z"), "51.0459,-114.023673");
+  assert.equal(dir("Calgary+Tower/Calgary+Zoo"), "Calgary Zoo");
+  // No end chosen yet: better to ask than to guess.
+  assert.equal(dir(`Calgary+Tower//@51.04,-114.04,14z/data=!4m8!4m7${TOWER}!1m0`), null);
+  assert.equal(dir("?api=1&origin=Calgary+Tower&destination=Calgary+Zoo"), "Calgary Zoo");
+});
+
 test("unknown hosts are ignored", () => {
   assert.equal(destinationFromUrl("https://evil.example/maps/place/x/@1,2"), null);
   assert.equal(destinationFromUrl("not a url"), null);
