@@ -7,7 +7,7 @@ import type { Ending, LogEvent } from "./djSteps";
 
 type Entry =
   | LogEvent
-  | { kind: "started"; tripId?: string; songs: number; ending: Ending }
+  | { kind: "started"; tripId?: string; songs: number; chosen: number; favourites: number; ending: Ending }
   | { kind: "ending changed"; ending: Ending }
   | { kind: "error"; status?: number }
   | { kind: "finished"; reason: string; songsQueued: number; ending: Ending; lateMs?: number; cutShort?: boolean };

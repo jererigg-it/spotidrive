@@ -39,6 +39,7 @@ export default function RootLayout() {
       <Stack>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="share" options={{ title: "Shared destination" }} />
+        <Stack.Screen name="drive-music" options={{ title: "Drive music" }} />
       </Stack>
     </SettingsProvider>
   );

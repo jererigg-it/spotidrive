@@ -10,10 +10,10 @@ import { remainingNow } from "@/app/google/util/eta";
 import { latestTripId, readRecord } from "@/app/google/util/tripStore";
 import { refreshTrip } from "@/app/google/util/trips";
 import { addToQueue, currentSong, pausePlayback, SpotifyError } from "@/app/spotify/util/player";
-import { describeEnding, endingOf, newState, step } from "./djSteps";
+import { describeEnding, endingOf, newState, overlapOf, step } from "./djSteps";
 import type { Deps, DjSong, DjState, Drive, Ending } from "./djSteps";
 import { newLog, type DriveLog } from "./driveLog";
-import { pickNext } from "./songPicker";
+import { pickNext, type Plan } from "./songPicker";
 
 const MAX_ERRORS = 10;
 const MAX_RATE_LIMITS = 5; // Spotify's advice: three to five attempts
@@ -36,9 +36,25 @@ const deps: Omit<Deps, "log"> = {
   drive: currentDrive,
   queue: addToQueue,
   pause: pausePlayback,
-  pick: (gapMs, pool, played) => pickNext(gapMs, pool, played),
+  pick: (gapMs, pool, played, plan) => pickNext(gapMs, pool, played, Math.random, plan),
   now: () => Date.now(),
 };
+
+/**
+ * How much drive is left once the current song ends, for choosing songs.
+ * null = no estimate yet, or no trip. Songs overlap by `overlapMs` (crossfade).
+ */
+export async function roomLeft() {
+  const overlapMs = overlapOf(g.__spotidriveDj?.state.overlaps ?? []);
+  const drive = await currentDrive(false);
+  if (!drive || drive.arrived) return { trip: false, roomMs: null, overlapMs };
+  if (drive.remainingMs === null) return { trip: true, roomMs: null, overlapMs };
+  // Without Spotify's answer, the whole drive is the best guess.
+  const playing = await currentSong().catch(() => null);
+  const songLeftMs = playing?.isPlaying ? (playing.song?.leftMs ?? 0) : 0;
+  const roomMs = drive.remainingMs - Math.max(0, songLeftMs - overlapMs);
+  return { trip: true, roomMs: Math.max(0, roomMs), overlapMs };
+}
 
 /** The newest trip, or null if there's none worth following. */
 export async function currentDrive(fresh: boolean): Promise<Drive> {
@@ -67,6 +83,7 @@ export async function currentDrive(fresh: boolean): Promise<Drive> {
 export function startDj(
   playlist: string,
   pool: DjSong[],
+  plan: Plan<DjSong>,
   ending: Ending,
   tripId?: string,
 ): void {
@@ -74,7 +91,7 @@ export function startDj(
   stopDj("Replaced");
   const session: Session = {
     playlist,
-    state: newState(pool, before?.state, ending),
+    state: newState(pool, before?.state, ending, plan),
     log: newLog(),
     timer: null,
     errors: 0,
@@ -83,7 +100,15 @@ export function startDj(
     stoppedReason: null,
   };
   g.__spotidriveDj = session;
-  session.log({ kind: "started", tripId, songs: pool.length, ending });
+  const { first, last } = plan;
+  session.log({
+    kind: "started",
+    tripId,
+    songs: pool.length,
+    chosen: first.length,
+    favourites: last.length,
+    ending,
+  });
   console.log(`[dj] started with ${pool.length} songs`);
   schedule(session, 0);
 }
@@ -111,6 +136,8 @@ export function djStatus() {
     note: s.stoppedReason ?? s.state.note,
     next: s.stoppedReason ? null : (s.state.next?.name ?? null),
     songsQueued: s.state.songsQueued,
+    // Optional because a DJ started before a dev hot-reload won't have a plan.
+    favourites: s.state.plan?.last.length ?? 0,
     lastError: s.lastError,
     /** e.g. "The music ended 20 s after you arrived"; null until it's over. */
     result: s.stoppedReason ? describeEnding(s.state) : null,
@@ -122,7 +149,9 @@ function finish(session: Session, reason: string) {
   if (session.timer) clearTimeout(session.timer);
   session.timer = null;
   session.stoppedReason = reason;
-  session.state.pool = []; // don't hold on to Spotify data once finished
+  // Don't hold on to Spotify data once finished.
+  session.state.pool = [];
+  session.state.plan = { first: [], last: [] };
   session.log({ kind: "finished", reason, songsQueued: session.state.songsQueued, ending: session.state.ending, ...endingOf(session.state) });
   console.log(`[dj] ${reason} (${session.state.songsQueued} songs queued)`);
   const ending = describeEnding(session.state);

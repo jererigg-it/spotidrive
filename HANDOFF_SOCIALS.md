@@ -7,7 +7,7 @@ _State of the project on 21 December 2026. Written for whoever helps Jerry with 
 SpotiDrive is an Android app that will queue music to fit your drive, so the last song ends about when you arrive.
 
 - **Working:** live drive tracking through Google Maps, and Spotify search, playlists and queueing. Each half works on a real phone.
-- **Not built yet:** the part that joins them and picks songs to fit the time left. Don't show or describe it as working.
+- **Built, but not proven on a real drive:** the part that joins them and picks songs to fit the time left. It has queued songs by itself with real Spotify, while parked. Don't claim it lands on arrival until a real drive shows it.
 - **Who can use it:** only Jerry, for now. There is no download, no beta and no release date.
 
 **Two decisions to make before opening any accounts:**
@@ -26,8 +26,8 @@ SpotiDrive is an Android app that will queue music to fit your drive, so the las
 | Search for a song and add it to the queue | Works |
 | See what's playing | Works |
 | Reopen the app mid-drive without losing the trip | Written, not yet tested on a phone |
-| Android Auto | Doesn't work yet: trips started with it connected weren't tracked |
-| **Choose songs to fit the drive** | **Not built; this is the next big feature** |
+| Android Auto | Not possible for now: Google's trip tracking doesn't support it |
+| **Choose songs to fit the drive** | **Built and simulated; not yet tested on a real drive** |
 | iPhone | Not started |
 
 The screens are plain test screens with raw technical output on them. They suit behind-the-scenes posts, not polished product shots.
@@ -90,8 +90,7 @@ In order, with no dates promised:
 1. Test the newest app changes on the phone.
 2. Secure the connection between the app and its server.
 3. Design and build the song fitting.
-4. Test Android Auto again.
-5. Do a full drive with everything working together.
+4. Do a full drive with everything working together.
 
 A public release also needs the new name, Spotify's approval for more users, proper hosting, finished screens and an up-to-date privacy policy.
 

@@ -21,22 +21,23 @@ function playlist(size, random) {
   return Array.from({ length: size }, (_, i) => song(`s${i}`, 140 + Math.floor(random() * 160)));
 }
 
-const LEAD = 20; // choose the next song this many seconds before the current one ends
+const LEAD = 40; // choose the next song this many seconds before the current one ends
 
 /**
  * Plays a whole drive. `readings` is [seconds since start, seconds remaining].
  * Returns how many seconds after arrival the music ended (negative = early).
  */
-function drive(readings, arrival, pool, random) {
+function drive(readings, arrival, pool, random, plan, log = []) {
   let end = 20 + random() * 200; // when the song already playing finishes
   const played = [];
   for (;;) {
     const now = Math.max(0, end - LEAD);
     const [at, left] = readings.filter(([t]) => t <= now).at(-1);
     const remaining = Math.max(0, left - (now - at));
-    const next = pickNext(sec(remaining - (end - now)), pool, played, random);
+    const next = pickNext(sec(remaining - (end - now)), pool, played, random, plan);
     if (!next) return end - arrival;
     played.push(next.uri);
+    log.push(next.uri);
     end += next.duration_ms / 1000;
   }
 }
@@ -51,6 +52,23 @@ function manyDrives(readings, arrival, size = 60, runs = 500) {
   const at = (q) => Math.round(results[Math.floor(q * (runs - 1))]);
   return { p10: at(0.1), median: at(0.5), p90: at(0.9), early: results.filter((r) => r < 0).length / runs };
 }
+
+/** The same, with the first few songs of the playlist chosen some way. */
+function plannedDrives(readings, arrival, choose, size = 60, runs = 300) {
+  const late = [], logs = [];
+  for (let seed = 1; seed <= runs; seed++) {
+    const random = seeded(seed);
+    const pool = playlist(size, random);
+    const log = [];
+    late.push(drive(readings, arrival, pool, random, { first: [], last: [], ...choose(pool) }, log));
+    logs.push(log);
+  }
+  const sorted = [...late].sort((a, b) => a - b);
+  const at = (q) => Math.round(sorted[Math.floor(q * (runs - 1))]);
+  const share = (test) => logs.filter(test).length / runs;
+  return { p10: at(0.1), median: at(0.5), p90: at(0.9), min: at(0), max: at(1), early: late.filter((x) => x < 0).length / runs, share };
+}
+const brief = (r) => JSON.stringify({ ...r, share: undefined });
 
 test("late is preferred to early by the same amount", () => {
   const gap = sec(200);
@@ -95,16 +113,16 @@ test("varies the first song", () => {
   assert.ok(firsts.size > 15, `only ${firsts.size} different first songs`);
 });
 
-test("steady 30 min drive: ends within 15 s of arriving", (t) => {
+test("steady 30 min drive: never early, and under a minute late", (t) => {
   const r = manyDrives([[0, 1800]], 1800);
   t.diagnostic(JSON.stringify(r));
-  assert.ok(r.p10 >= -15 && r.p90 <= 15, JSON.stringify(r));
+  assert.ok(r.early === 0 && r.p90 <= 60, JSON.stringify(r));
 });
 
-test("traffic adds 6 min halfway: still ends within 15 s of arriving", (t) => {
+test("traffic adds 6 min halfway: still never early, and under a minute late", (t) => {
   const r = manyDrives([[0, 1800], [900, 1260]], 2160);
   t.diagnostic(JSON.stringify(r));
-  assert.ok(r.p10 >= -15 && r.p90 <= 15, JSON.stringify(r));
+  assert.ok(r.early === 0 && r.p90 <= 60, JSON.stringify(r));
 });
 
 // Timings only, from the test drive of 19 Dec 2026 (parked for the first ~8 min).
@@ -135,4 +153,71 @@ test("short playlists still finish, just less exactly", (t) => {
     t.diagnostic(`${size} songs: ${JSON.stringify(r)}`);
     assert.ok(Math.abs(r.median) <= 180);
   }
+});
+
+const STEADY = [[0, 1800]];
+const TRAFFIC = [[0, 1800], [900, 1260]]; // 6 min longer
+const QUICKER = [[0, 1800], [900, 600]]; // 5 min shorter
+const FAVS = ["s3", "s7"];
+const favourites = (pool) => ({ last: [pool[3], pool[7]] });
+
+test("favourites come last, whatever the traffic does", (t) => {
+  for (const [name, readings, arrival] of [["steady", STEADY, 1800], ["longer", TRAFFIC, 2160], ["shorter", QUICKER, 1500]]) {
+    const r = plannedDrives(readings, arrival, favourites);
+    const both = r.share((log) => log.slice(-2).join() === FAVS.join());
+    const one = r.share((log) => FAVS.includes(log.at(-1)));
+    t.diagnostic(`${name}: ${brief(r)} ends on both favourites: ${both}, on at least one: ${one}`);
+    // When the drive gets shorter there isn't always time for both.
+    assert.ok(name === "shorter" ? one >= 0.95 : both >= 0.99, `${name}: ${both}, ${one}`);
+    assert.ok(r.early <= 0.05 && r.p90 <= 60, `${name}: ${brief(r)}`);
+  }
+});
+
+test("a delay during the favourites is filled before the last one", (t) => {
+  // 4 more minutes appear with about 6 left, when the first favourite is on or due.
+  const r = plannedDrives([[0, 1800], [1450, 590]], 2040, favourites);
+  const lastOne = r.share((log) => log.at(-1) === "s7");
+  t.diagnostic(`${brief(r)} last favourite at the end: ${lastOne}`);
+  assert.ok(lastOne >= 0.8, String(lastOne));
+});
+
+test("too many favourites: fits what it can and plays nothing else instead", (t) => {
+  const r = plannedDrives([[0, 900]], 900, (pool) => ({ last: pool.slice(0, 10) }));
+  const favs = r.share((log) => log.filter((u) => Number(u.slice(1)) < 10).length >= 2);
+  t.diagnostic(`${brief(r)} at least two favourites: ${favs}`);
+  assert.ok(favs >= 0.95 && r.p90 <= 60 && r.early <= 0.05);
+});
+
+test("in order: follows the playlist from the chosen song, then finishes on time", (t) => {
+  const r = plannedDrives(STEADY, 1800, (pool) => ({ first: pool.slice(20) }));
+  const inOrder = r.share((log) => log.slice(0, 4).join() === "s20,s21,s22,s23");
+  t.diagnostic(`${brief(r)} first four in order: ${inOrder}`);
+  assert.equal(inOrder, 1);
+  assert.ok(r.early === 0 && r.p90 <= 60, brief(r));
+});
+
+test("picked songs play in the order picked, before the favourites", () => {
+  const r = plannedDrives(STEADY, 1800, (pool) => ({ first: [pool[9], pool[2]], ...favourites(pool) }));
+  assert.equal(r.share((log) => log.slice(0, 2).join() === "s9,s2"), 1);
+  assert.ok(r.share((log) => log.slice(-2).join() === FAVS.join()) >= 0.99);
+});
+
+test("a playlist of only favourites still fills the drive", () => {
+  const pool = [song("a", 200), song("b", 200)];
+  const plan = { first: [], last: pool };
+  assert.equal(pickNext(sec(900), pool, [], undefined, plan)?.uri, "a");
+  assert.equal(pickNext(sec(600), pool, ["a", "b"], undefined, plan)?.uri, "a");
+});
+
+test("choosing favourites in a 2000-song playlist is still quick", (t) => {
+  const pool = Array.from({ length: 2000 }, (_, i) => song(`s${i}`, 200));
+  const plan = { first: pool.slice(100), last: pool.slice(0, 40) };
+  let worst = 0;
+  for (const gap of [30, 130, 290, 330, 480, 499, 501, 700, 8300]) {
+    const started = performance.now();
+    pickNext(sec(gap), pool, [], Math.random, plan);
+    worst = Math.max(worst, performance.now() - started);
+  }
+  t.diagnostic(`slowest ${Math.round(worst)} ms`);
+  assert.ok(worst < 1000);
 });

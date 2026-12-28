@@ -1,12 +1,12 @@
 // Spotify tab: calls Jerry's /spotify/api routes.
 // The backend keeps the Spotify tokens itself (data/spotify-tokens.json), so
 // after one login from the PC browser on 127.0.0.1 the phone can use them too.
+import { router } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { Image, Linking, Pressable, ScrollView, Text, View } from "react-native";
 import { Button, Field, Note, ResponseView, Section, colors, styles } from "@/components/ui";
 import {
   SPOTIFY_MANAGE_APPS_URL,
-  drive,
   errorText,
   formatSeconds,
   spotify,
@@ -18,10 +18,6 @@ import {
 } from "@/lib/api";
 import { useSettings } from "@/lib/settings";
 
-// A playlist can have up to 2,000 tracks. Drawing them all at once makes the
-// tab slow to open, so the first ones are drawn straight away and the rest
-// only when asked for ("Show all").
-const FIRST_SHOWN_TRACKS = 100;
 // How long the "Added to queue" banner stays up.
 const TOAST_MS = 2500;
 
@@ -40,8 +36,6 @@ export default function SpotifyScreen() {
   const [filter, setFilter] = useState("");
   const [lists, setLists] = useState<ApiResult<PlaylistSummary[]> | null>(null);
   const [picked, setPicked] = useState<PlaylistSummary | null>(null);
-  const [tracks, setTracks] = useState<ApiResult<SearchHit[]> | null>(null);
-  const [showAll, setShowAll] = useState(false);
   const [loggedOut, setLoggedOut] = useState<ApiResult | null>(null);
 
   async function run<T>(key: string, fn: () => Promise<T>) {
@@ -77,24 +71,6 @@ export default function SpotifyScreen() {
     }
   }
 
-  function pick(p: PlaylistSummary) {
-    setPicked(p);
-    setShowAll(false);
-    setTracks(null);
-    run("tracks", async () => setTracks(await spotify.playlistTracks(baseUrl, p.id)));
-  }
-
-  function startDriveMusic(p: PlaylistSummary) {
-    run("drive", async () => {
-      const res = await drive.startMusic(baseUrl, p.id, p.name);
-      showToast(
-        res.ok
-          ? { text: "Drive music is on. Keep Spotify playing.", ok: true }
-          : { text: `Couldn't start: ${errorText(res)}`, ok: false },
-      );
-    });
-  }
-
   function disconnect() {
     run("logout", async () => {
       const res = await spotify.logout(baseUrl);
@@ -106,17 +82,12 @@ export default function SpotifyScreen() {
         setToast(null);
         setLists(null);
         setPicked(null);
-        setTracks(null);
       }
     });
   }
 
   const hits = search?.ok && Array.isArray(search.body) ? search.body : [];
   const playlists = lists?.ok && Array.isArray(lists.body) ? lists.body : [];
-  const trackList = tracks?.ok && Array.isArray(tracks.body) ? tracks.body : [];
-  const totalSeconds = trackList.reduce((sum, t) => sum + t.duration_ms, 0) / 1000;
-  const shownTracks = showAll ? trackList : trackList.slice(0, FIRST_SHOWN_TRACKS);
-  const hiddenCount = trackList.length - shownTracks.length;
 
   return (
     <View style={{ flex: 1 }}>
@@ -150,7 +121,7 @@ export default function SpotifyScreen() {
         {playlists.map((p) => (
           <Pressable
             key={p.id}
-            onPress={() => pick(p)}
+            onPress={() => setPicked(p)}
             style={({ pressed }) => [rowStyle, { opacity: pressed ? 0.6 : 1 }]}
           >
             <Cover uri={p.image} />
@@ -169,37 +140,12 @@ export default function SpotifyScreen() {
       {picked && (
         <Section title={picked.name}>
           <SpotifyLink url={`https://open.spotify.com/playlist/${picked.id}`} />
-          {busy === "tracks" && <Note>Loading tracks…</Note>}
-          {tracks?.ok && (
-            <Note>
-              {trackList.length} playable tracks · {formatSeconds(totalSeconds)} in total
-            </Note>
-          )}
-          {trackList.length > 0 && (
-            <Button
-              title="Use for this drive"
-              onPress={() => startDriveMusic(picked)}
-              busy={busy === "drive"}
-            />
-          )}
-          {shownTracks.map((t, i) => (
-            <TrackRow
-              key={t.uri + i}
-              hit={t}
-              onQueue={() => queue(t)}
-              adding={queuing === t.uri}
-              locked={queuing !== null}
-            />
-          ))}
-          {hiddenCount > 0 && (
-            <Button
-              title={`Show the other ${hiddenCount} tracks`}
-              secondary
-              onPress={() => setShowAll(true)}
-            />
-          )}
-          {tracks?.status === 404 && <Note>Spotify-made playlists can&apos;t be used.</Note>}
-          {!tracks?.ok && <ResponseView label="Tracks" result={tracks} />}
+          <Button
+            title="Use for this drive"
+            onPress={() =>
+              router.push({ pathname: "/drive-music", params: { id: picked.id, name: picked.name } })
+            }
+          />
         </Section>
       )}
 
@@ -307,7 +253,8 @@ function NowPlayingView({ result }: { result: ApiResult<NowPlaying> | null }) {
 
 function Cover({ uri }: { uri: string | null }) {
   return uri ? (
-    <Image source={{ uri }} style={coverStyle} />
+    // "resize" loads the picture at the size it's shown, not its full size.
+    <Image source={{ uri }} style={coverStyle} resizeMethod="resize" />
   ) : (
     <View style={[coverStyle, { backgroundColor: colors.border }]} />
   );
