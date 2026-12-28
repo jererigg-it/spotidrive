@@ -2,7 +2,7 @@ import { router, Stack, usePathname } from "expo-router";
 import { useIncomingShare } from "expo-sharing";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useRef } from "react";
-import { SettingsProvider } from "@/lib/settings";
+import { SettingsProvider, useSettings } from "@/lib/settings";
 
 /**
  * Opens the Share screen whenever text has been shared to the app.
@@ -31,16 +31,32 @@ function OpenShareScreen() {
   return null;
 }
 
+/** Until the phone has joined, the join screen is the only one that exists. */
+function Screens() {
+  const signedIn = useSettings().name !== null;
+  return (
+    <>
+      {signedIn && <OpenShareScreen />}
+      <Stack>
+        <Stack.Protected guard={signedIn}>
+          <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+          <Stack.Screen name="share" options={{ title: "Shared destination" }} />
+          <Stack.Screen name="drive-music" options={{ title: "Drive music" }} />
+          <Stack.Screen name="spotify-login" options={{ title: "Spotify" }} />
+        </Stack.Protected>
+        <Stack.Protected guard={!signedIn}>
+          <Stack.Screen name="join" options={{ title: "SpotiDrive" }} />
+        </Stack.Protected>
+      </Stack>
+    </>
+  );
+}
+
 export default function RootLayout() {
   return (
     <SettingsProvider>
       <StatusBar style="dark" />
-      <OpenShareScreen />
-      <Stack>
-        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen name="share" options={{ title: "Shared destination" }} />
-        <Stack.Screen name="drive-music" options={{ title: "Drive music" }} />
-      </Stack>
+      <Screens />
     </SettingsProvider>
   );
 }

@@ -1,6 +1,6 @@
 // "Use for this drive": choose how a playlist is used. Shuffle it, play it in
 // order from a song you tap, or pick songs. Favourites (★) are kept for the end.
-// This screen only previews what fits; the DJ on the PC makes the real choices.
+// This screen only previews what fits; the DJ on the server makes the real choices.
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { FlatList, Pressable, Text, View } from "react-native";

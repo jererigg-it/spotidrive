@@ -1,4 +1,4 @@
-// Spotify player calls for the drive DJ, which runs without a request to
+// Spotify player calls for a user's drive DJ, which runs without a request to
 // answer: problems are thrown as SpotifyError instead of returned as responses.
 import { RefreshToken } from "@/app/spotify/util/refresher";
 
@@ -20,9 +20,9 @@ export class SpotifyError extends Error {
   }
 }
 
-async function call(method: string, path: string): Promise<Response> {
-  const token = await RefreshToken();
-  if (token === undefined) throw new SpotifyError(401, "Not logged in to Spotify");
+async function call(userId: string, method: string, path: string): Promise<Response> {
+  const token = await RefreshToken(userId);
+  if (token === undefined) throw new SpotifyError(401, "Spotify isn't connected");
 
   const res = await fetch(PLAYER + path, {
     method,
@@ -42,8 +42,8 @@ async function call(method: string, path: string): Promise<Response> {
 }
 
 /** What's playing and how much of it is left, or null if nothing is. */
-export async function currentSong() {
-  const res = await call("GET", "/currently-playing");
+export async function currentSong(userId: string) {
+  const res = await call(userId, "GET", "/currently-playing");
   if (res.status === 204) return null;
   const reply = await res.json();
   const known = reply.item && typeof reply.progress_ms === "number";
@@ -62,10 +62,10 @@ export async function currentSong() {
   };
 }
 
-export async function addToQueue(uri: string): Promise<void> {
-  await call("POST", "/queue?" + new URLSearchParams({ uri }));
+export async function addToQueue(userId: string, uri: string): Promise<void> {
+  await call(userId, "POST", "/queue?" + new URLSearchParams({ uri }));
 }
 
-export async function pausePlayback(): Promise<void> {
-  await call("PUT", "/pause");
+export async function pausePlayback(userId: string): Promise<void> {
+  await call(userId, "PUT", "/pause");
 }

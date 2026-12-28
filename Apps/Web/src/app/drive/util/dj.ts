@@ -1,13 +1,13 @@
-// The drive DJ: runs on the PC and queues songs so the music ends on arrival.
+// The drive DJ: runs on the server and queues songs so the music ends on arrival.
 // The rules are in djSteps.ts and the song choice in songPicker.ts; this file
 // connects them to Spotify and Google and keeps the timer going.
 //
-// One DJ at a time, held in memory only (no Spotify data is saved to disk), so
-// restarting the server stops it. State lives on globalThis so dev hot-reloads
-// don't start a second one.
+// One DJ per user, held in memory only (no Spotify data is saved to disk), so
+// restarting the server stops them all. State lives on globalThis so dev hot-reloads
+// don't lose track of them.
 import { pollDeadline } from "@/app/google/util/pollPolicy";
 import { remainingNow } from "@/app/google/util/eta";
-import { latestTripId, readRecord } from "@/app/google/util/tripStore";
+import { ownTripId, readRecord } from "@/app/google/util/tripStore";
 import { refreshTrip } from "@/app/google/util/trips";
 import { addToQueue, currentSong, pausePlayback, SpotifyError } from "@/app/spotify/util/player";
 import { describeEnding, endingOf, newState, overlapOf, step } from "./djSteps";
@@ -19,6 +19,7 @@ const MAX_ERRORS = 10;
 const MAX_RATE_LIMITS = 5; // Spotify's advice: three to five attempts
 
 type Session = {
+  userId: string;
   playlist: string;
   state: DjState;
   log: DriveLog;
@@ -29,36 +30,40 @@ type Session = {
   stoppedReason: string | null;
 };
 
-const g = globalThis as typeof globalThis & { __spotidriveDj?: Session };
+const g = globalThis as typeof globalThis & {
+  /** Each user's current or last DJ, by user id. */
+  __spotidriveDjs?: Map<string, Session>;
+};
+const djs = (g.__spotidriveDjs ??= new Map());
 
-const deps: Omit<Deps, "log"> = {
-  playing: currentSong,
-  drive: currentDrive,
-  queue: addToQueue,
-  pause: pausePlayback,
+const depsFor = (userId: string): Omit<Deps, "log"> => ({
+  playing: () => currentSong(userId),
+  drive: (fresh) => currentDrive(userId, fresh),
+  queue: (uri) => addToQueue(userId, uri),
+  pause: () => pausePlayback(userId),
   pick: (gapMs, pool, played, plan) => pickNext(gapMs, pool, played, Math.random, plan),
   now: () => Date.now(),
-};
+});
 
 /**
  * How much drive is left once the current song ends, for choosing songs.
  * null = no estimate yet, or no trip. Songs overlap by `overlapMs` (crossfade).
  */
-export async function roomLeft() {
-  const overlapMs = overlapOf(g.__spotidriveDj?.state.overlaps ?? []);
-  const drive = await currentDrive(false);
+export async function roomLeft(userId: string) {
+  const overlapMs = overlapOf(djs.get(userId)?.state.overlaps ?? []);
+  const drive = await currentDrive(userId, false);
   if (!drive || drive.arrived) return { trip: false, roomMs: null, overlapMs };
   if (drive.remainingMs === null) return { trip: true, roomMs: null, overlapMs };
   // Without Spotify's answer, the whole drive is the best guess.
-  const playing = await currentSong().catch(() => null);
+  const playing = await currentSong(userId).catch(() => null);
   const songLeftMs = playing?.isPlaying ? (playing.song?.leftMs ?? 0) : 0;
   const roomMs = drive.remainingMs - Math.max(0, songLeftMs - overlapMs);
   return { trip: true, roomMs: Math.max(0, roomMs), overlapMs };
 }
 
-/** The newest trip, or null if there's none worth following. */
-export async function currentDrive(fresh: boolean): Promise<Drive> {
-  const id = await latestTripId();
+/** The user's newest trip, or null if there's none worth following. */
+export async function currentDrive(userId: string, fresh: boolean): Promise<Drive> {
+  const id = await ownTripId(userId, "latest");
   if (!id) return null;
   // If Google can't be reached, the last stored reading is still useful.
   const rec = fresh ? await refreshTrip(id).catch(() => readRecord(id)) : await readRecord(id);
@@ -81,25 +86,27 @@ export async function currentDrive(fresh: boolean): Promise<Drive> {
 }
 
 export function startDj(
+  userId: string,
   playlist: string,
   pool: DjSong[],
   plan: Plan<DjSong>,
   ending: Ending,
   tripId?: string,
 ): void {
-  const before = g.__spotidriveDj;
-  stopDj("Replaced");
+  const before = djs.get(userId);
+  stopDj(userId, "Replaced");
   const session: Session = {
+    userId,
     playlist,
     state: newState(pool, before?.state, ending, plan),
-    log: newLog(),
+    log: newLog(userId),
     timer: null,
     errors: 0,
     rateLimits: 0,
     lastError: null,
     stoppedReason: null,
   };
-  g.__spotidriveDj = session;
+  djs.set(userId, session);
   const { first, last } = plan;
   session.log({
     kind: "started",
@@ -113,22 +120,22 @@ export function startDj(
   schedule(session, 0);
 }
 
-export function stopDj(reason = "Stopped"): void {
-  const session = g.__spotidriveDj;
+export function stopDj(userId: string, reason = "Stopped"): void {
+  const session = djs.get(userId);
   if (session) finish(session, reason);
 }
 
 /** Switches ending on a drive that's already running. */
-export function setDjEnding(ending: Ending): void {
-  const session = g.__spotidriveDj;
+export function setDjEnding(userId: string, ending: Ending): void {
+  const session = djs.get(userId);
   if (!session || session.stoppedReason || session.state.ending === ending) return;
   session.state.ending = ending;
   session.log({ kind: "ending changed", ending });
 }
 
 /** What the app shows. */
-export function djStatus() {
-  const s = g.__spotidriveDj;
+export function djStatus(userId: string) {
+  const s = djs.get(userId);
   if (!s) return { active: false as const };
   return {
     active: !s.stoppedReason,
@@ -167,7 +174,7 @@ async function tick(session: Session) {
   const { state } = session;
   const queuedBefore = state.songsQueued;
   try {
-    const result = await step(state, { ...deps, log: session.log }, () => !session.stoppedReason);
+    const result = await step(state, { ...depsFor(session.userId), log: session.log }, () => !session.stoppedReason);
     session.errors = 0;
     session.rateLimits = 0;
     session.lastError = null;
@@ -190,7 +197,7 @@ function recover(session: Session, e: unknown) {
   console.warn(`[dj] ${message}`);
 
   if (e instanceof SpotifyError) {
-    if (e.status === 401) return finish(session, "Log in to Spotify again on the PC");
+    if (e.status === 401) return finish(session, "Connect Spotify again on the Spotify tab");
     if (e.quota) return finish(session, "Spotify's usage limit was reached");
     if (e.status === 429) {
       if (++session.rateLimits >= MAX_RATE_LIMITS) {

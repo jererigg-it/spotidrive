@@ -234,16 +234,32 @@ Backend + Metro on the PC, A52 on Tailscale over mobile data.
 - **Songs overlap by about 12 s** (`gapMs` -11.9 s and -12.6 s, two changes out of two), most likely Spotify's crossfade setting; to confirm with Jerry. It would explain the glitch: queueing 15 s before the end left about 3 s before the fade. The Web API has no crossfade field (docs checked 28 Dec), so the DJ **learns it from the last three song changes** (`overlapOf()` in `djSteps.ts`) and counts each song only up to where the next fades in. This works for any setting and asks the user nothing. The last song is paused before the fade, so its final seconds aren't heard. Before the first song change it assumes no overlap. (The native App Remote SDK does have a `CrossfadeState`, if ever needed.)
 - **Known edge:** arriving in the last few seconds of our final song may be noticed too late, so Spotify starts another. The "skip extras" ending cuts it off.
 
-- **App closed on the A52s (28 Dec, about 2:05).** Cause not confirmed: no JS error in Metro. Metro warned that one update of the song list took 7.4 s, and at the same time Spotify returned 404 to the DJ and Maps suspended the trip, which points to the phone running out of memory. To confirm: plug in the A52s and run `adb shell dumpsys activity exit-info com.jererigg.spotidrive`.
+- **App closed on the A52s (28 Dec, about 2:05).** Cause confirmed later: Android's exit records show LOW_MEMORY three times that night, with the app in the background. No JS error in Metro. Metro warned that one update of the song list took 7.4 s, and at the same time Spotify returned 404 to the DJ and Maps suspended the trip, which fits.
 - **Made lighter in response:** the song list redraws only bars that changed and draws only what is near the screen; playlist covers no longer load at full size; the Drive tab makes one trip request, not two (`remainingSeconds` is now part of the trip reply); and `lib/usePolling.ts` stops all checks while another app is in front or another tab is showing. Auto-refresh turns off when a trip ends. The app build and 73 tests pass; **not yet run on a phone.**
 - **For test drives, try** `npx expo start --dev-client --no-dev --minify`: the same app without the slow development checks, no rebuild needed.
+
+## Session 10 (28 Dec): several users on one server
+- **Jerry's decisions:** one server for everyone (not a copy each), invite codes instead of passwords, and SQLite. Aimed at 2-3 testers; Spotify's Personal tier allows five besides the owner. This replaces Session 8's shared secret: `APP_SECRET` and `EXPO_PUBLIC_APP_SECRET` are no longer used.
+- **How a phone gets in:** `npm run users -- add Sam` prints a code (works once, 48 h). The join screen swaps it at `POST /account/api/join` for a random key, kept in the phone's secure storage and sent as `Authorization: Bearer`. The database only holds hashes of codes and keys. 20 wrong codes within 15 minutes pause joining for everyone.
+- **Database:** `Apps/Web/data/spotidrive.db` (gitignored), using Node's built-in `node:sqlite`. Users own their invites, phone keys, Spotify login, trips and ending; deleting a user deletes all of it, and their drive logs. Tables are in `account/util/db.ts`.
+- **Routes** are wrapped in `withUser()`, which hands them the user. `proxy.ts` still blocks everything by default; only `/`, `/favicon.ico`, `/_next/*` and joining are open. An unknown key gets 403 with code `not_signed_in`, which sends the app to the join screen.
+- **Trips:** routes go through `ownTripId()`, so "latest" means the user's own, and someone else's id looks like it doesn't exist. The poller needed no change.
+- **DJ:** one per user, still in memory, so restarting the server stops everyone's music. Drive logs are now in `data/drives/<user id>/`.
+- **Spotify login now starts in the app.** Spotify returns to `spotidrive-login://callback`, `+native-intent.ts` opens `spotify-login.tsx`, and that posts the code to the server. This works over Tailscale, where Spotify allows no plain `http` address. Only the user who started a login can finish it. Tokens are encrypted with `TOKEN_KEY` (`.env.local`); the server won't start without it.
+- **Two fixes on the way:** the app and the DJ refreshing an expired login at the same moment could have logged the user out, and disconnecting during a refresh could have brought the login back.
+- **Installed:** `expo-secure-store` (native, so the phone needs a rebuild). `@types/node` went from 20 to 24 to match Node.
+- **Not carried over:** the old `data/spotify-tokens.json`, `data/drive-ending.json` and `data/trips/*.json` are no longer read. The tokens file is unencrypted: delete it once Spotify is connected in the app.
+- **Checked:** 99 web tests (26 new), `tsc`, eslint and `next build`; a real server with two made-up users and a pretend Spotify; the Android bundle builds. **Confirmed on the A52s (Jerry):** joining with a code and the real Spotify login.
+- **Spotify account controls (Jerry's idea):** the Spotify tab only offers to connect until that's done; the status and Disconnect are on Settings.
+- **After `expo prebuild --clean`,** put `android/local.properties` back (`sdk.dir=C:/Users/<you>/AppData/Local/Android/Sdk`), or the build stops with "SDK location not found". If the phone's Wi-Fi drops while the app loads, use `npx expo start --dev-client --localhost` over USB.
+- **Before testers:** an always-on server with HTTPS, a release build, an updated privacy policy, and a name that doesn't start with "Spot".
 
 ## Decisions (confirmed by Jerry, 23 Nov)
 - **The repo is public (28 Dec):** Jerry wants it for his portfolio. Never put real addresses, destinations or trip details in notes, tests or commits. Two addresses were scrubbed from the `dev-main` history before merging, so its commit ids from 26 Nov onwards changed.
 - **Who writes the code (28 Dec):** Claude, across the whole app. Jerry directs: he approves major decisions, gets the code explained, and has the first try at fixing anything that breaks. Replaces the hints-only rule for the Spotify code.
 - Android package: **`com.jererigg.spotidrive`**
 - Expo app: new, scaffolded in `Apps/Android`
-- ETA storage: append-only JSON, one file per trip in `Apps/Web/data/trips/` (gitignored)
+- ETA storage: the `trips` table in `Apps/Web/data/spotidrive.db` since 28 Dec (before that, one JSON file per trip)
 - Token Creator on the service account: granted
 - Spotify secret: untracked, moved to `.env.local`
 - Verification form: Jerry fills it, Claude reviews before submit

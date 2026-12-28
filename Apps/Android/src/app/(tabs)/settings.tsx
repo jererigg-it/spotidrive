@@ -1,48 +1,78 @@
-// Settings tab: which backend to talk to, and a quick reachability check.
+// Settings tab: who this phone is signed in as, their Spotify connection, and
+// the server's address.
 import { useState } from "react";
-import { ScrollView } from "react-native";
-import { Button, Field, Note, ResponseView, Row, Section, styles } from "@/components/ui";
-import { google, type ApiResult } from "@/lib/api";
+import { Linking, ScrollView } from "react-native";
+import { Button, Field, Note, Row, Section, styles } from "@/components/ui";
+import { SPOTIFY_MANAGE_APPS_URL, account, errorText, spotify } from "@/lib/api";
 import { ANDROID_PACKAGE, builtPackage } from "@/lib/maps";
-import { useSettings } from "@/lib/settings";
+import { useSettings, useSpotifyCheck } from "@/lib/settings";
 
 export default function SettingsScreen() {
-  const { baseUrl, setBaseUrl } = useSettings();
+  const { name, baseUrl, setBaseUrl, signOut, spotifyConnected, setSpotifyConnected } = useSettings();
   const [draft, setDraft] = useState(baseUrl);
-  const [ping, setPing] = useState<ApiResult | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [answer, setAnswer] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [spotifyProblem, setSpotifyProblem] = useState<string | null>(null);
+  useSpotifyCheck();
 
   async function check() {
+    setBusy("check");
     const url = draft.trim();
-    setBaseUrl(url);
-    setBusy(true);
-    // Any HTTP answer (even 404 "No trips yet") proves the server is reachable.
-    setPing(await google.getTrip(url, "latest"));
-    setBusy(false);
+    const res = await account.me(url);
+    // Only keep an address that knows this phone, so a typo can't lock it out.
+    if (res.ok) setBaseUrl(url);
+    setAnswer(res.ok ? `Connected in ${res.ms} ms.` : `Not saved. ${errorText(res)}`);
+    setBusy(null);
+  }
+
+  async function disconnect() {
+    setBusy("disconnect");
+    const res = await spotify.logout(baseUrl);
+    if (res.ok) setSpotifyConnected(false);
+    setSpotifyProblem(res.ok ? null : `Couldn't disconnect: ${errorText(res)}`);
+    setBusy(null);
+  }
+
+  async function leave() {
+    setBusy("leave");
+    await signOut(); // the join screen takes over
   }
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.scroll}>
-      <Section title="Backend">
-        <Field
-          label="Base URL (PC's LAN IP, port of next dev)"
-          value={draft}
-          onChangeText={setDraft}
-          keyboardType="url"
-          placeholder="http://192.168.1.100:3000"
-        />
-        <Button title="Save & test connection" onPress={check} busy={busy} />
-        <Note>
-          Start the backend with `npx next dev -H 0.0.0.0` in Apps/Web. A status of 0 means the
-          phone can&apos;t reach the PC (wrong IP, different Wi-Fi, or Windows Firewall).
-        </Note>
-        <ResponseView label="GET /google/api/trip/latest" result={ping} />
+      <Section title="Account">
+        <Row label="Signed in as" value={name} />
+        <Note>Signing out keeps your data on the server. You need a new invite code to come back.</Note>
+        <Button title="Sign out of this phone" onPress={leave} busy={busy === "leave"} secondary />
+      </Section>
+
+      {/* Connecting is on the Spotify tab, so this only shows once that's done. */}
+      {spotifyConnected && (
+        <Section title="Spotify">
+          <Row label="Status" value="Connected" />
+          <Note>
+            Disconnecting deletes your Spotify login from the server and stops the music. To remove
+            SpotiDrive&apos;s access completely, also remove it on Spotify&apos;s apps page.
+          </Note>
+          <Button title="Disconnect Spotify" onPress={disconnect} busy={busy === "disconnect"} secondary />
+          <Button
+            title="Open Spotify's apps page"
+            secondary
+            onPress={() => Linking.openURL(SPOTIFY_MANAGE_APPS_URL)}
+          />
+          {spotifyProblem && <Note>{spotifyProblem}</Note>}
+        </Section>
+      )}
+
+      <Section title="Server">
+        <Field label="Address" value={draft} onChangeText={setDraft} keyboardType="url" />
+        <Button title="Test and save" onPress={check} busy={busy === "check"} disabled={!draft.trim()} />
+        {answer && <Note>{answer}</Note>}
       </Section>
 
       <Section title="Build">
         <Row label="Expected package" value={ANDROID_PACKAGE} />
         <Row label="This build" value={builtPackage() ?? "unknown"} />
-        <Row label="Default URL" value={process.env.EXPO_PUBLIC_API_URL ?? "(not set)"} />
       </Section>
     </ScrollView>
   );

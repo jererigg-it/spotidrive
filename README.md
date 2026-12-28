@@ -46,12 +46,19 @@ The logic is in [`songPicker.ts`](Apps/Web/src/app/drive/util/songPicker.ts) (wh
 | Choose songs to fit the drive | Tested in simulated drives |
 | Queue songs automatically | Tested with real playback, while parked |
 | Pause on arrival, and end on favourites | Tested in simulated drives |
+| Several users on one server | Tested with made-up users, not yet on phones |
 | Android Auto | Not possible for now: Google's Navigation Connect doesn't support it |
+
+## More than one user
+
+Each person has their own trips, Spotify login and music, all on one server. There are no passwords: a new user gets an invite code that works once, and the app swaps it for a personal key kept in the phone's secure storage.
+
+The server stores only hashes of codes and keys, and encrypts the Spotify logins. The tests in [`separateUsers.test.mjs`](Apps/Web/test/separateUsers.test.mjs) check that two users can't reach each other's data.
 
 ## Built with
 
 - **App:** TypeScript, React Native, Expo
-- **Server:** TypeScript, Next.js route handlers
+- **Server:** TypeScript, Next.js route handlers, SQLite
 - **APIs:** Google Navigation Connect, Spotify Web API
 - **Tests:** Node's built-in test runner, with a pretend Spotify, Google and clock to run whole drives in milliseconds
 
@@ -60,6 +67,7 @@ The logic is in [`songPicker.ts`](Apps/Web/src/app/drive/util/songPicker.ts) (wh
 | Folder | What's in it |
 |---|---|
 | [`Apps/Android`](Apps/Android) | The phone app |
+| [`Apps/Web/src/app/account`](Apps/Web/src/app/account) | Users, invite codes and the database |
 | [`Apps/Web/src/app/google`](Apps/Web/src/app/google) | Creating and following trips |
 | [`Apps/Web/src/app/spotify`](Apps/Web/src/app/spotify) | Spotify login, playlists, search and playback |
 | [`Apps/Web/src/app/drive`](Apps/Web/src/app/drive) | Matching the music to the drive |
@@ -69,7 +77,7 @@ The logic is in [`songPicker.ts`](Apps/Web/src/app/drive/util/songPicker.ts) (wh
 
 You need Node 24, an Android development setup, Spotify Premium, and your own Spotify and Google Cloud credentials. Google also has to approve an app before it can use Navigation Connect.
 
-1. Copy `.env.example` to `.env.local` in both `Apps/Web` and `Apps/Android`, and fill them in.
+1. Copy `.env.example` to `.env.local` in both `Apps/Web` and `Apps/Android`, and fill them in. Add `spotidrive-login://callback` to the redirect URIs in your Spotify dashboard.
 2. Create `Apps/Web/secret/details.ts`, which Git ignores:
 
    ```ts
@@ -80,8 +88,8 @@ You need Node 24, an Android development setup, Spotify Premium, and your own Sp
 
 3. Run `npm install` in both folders.
 4. Start the server from `Apps/Web`: `npx next dev -H 0.0.0.0 -p 3000`
-5. Log in to Spotify once, at `http://127.0.0.1:3000/spotify/api/login`.
-6. Install the app from `Apps/Android`: `npx expo run:android`
+5. Install the app from `Apps/Android`: `npx expo run:android`
+6. Create your user from `Apps/Web`: `npm run users -- add YourName`. Enter the code it prints in the app, then connect Spotify on the Spotify tab.
 
 After that, `npx expo start --dev-client` is enough unless something native changes. Adding `--no-dev --minify` makes the app faster, which helps on older phones.
 

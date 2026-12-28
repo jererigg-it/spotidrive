@@ -3,10 +3,11 @@
 //   { "destination": "address or lat,lng" }
 //   { "placeId": "ChIJ..." }
 //   { "shared": "<text shared from Google Maps or Waze>" }   (Share to SpotiDrive)
-// Creates a Navigation Connect trip and returns the URL the Android app must
+// Creates a Navigation Connect trip for this user and returns the URL the Android app must
 // open in Google Maps (with EXTRA_REFERRER_NAME set to our package).
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
+import { withUser } from "@/app/account/util/withUser";
 import { buildLaunchUrl, timestampToIso } from "@/app/google/util/eta";
 import { createTrip, errorResponse, stateName } from "@/app/google/util/navconnect";
 import { startPolling } from "@/app/google/util/poller";
@@ -15,7 +16,7 @@ import { createRecord } from "@/app/google/util/tripStore";
 
 const MAX_SHARED_CHARS = 2_000;
 
-export async function POST(request: NextRequest) {
+export const POST = withUser(async (user, request) => {
   let body: unknown;
   try {
     body = await request.json();
@@ -64,7 +65,7 @@ export async function POST(request: NextRequest) {
       );
     }
     const launchUrl = buildLaunchUrl(dest, token);
-    await createRecord({
+    await createRecord(user.id, {
       tripId,
       name: trip.name,
       createdAt: new Date().toISOString(),
@@ -90,4 +91,4 @@ export async function POST(request: NextRequest) {
   } catch (e) {
     return errorResponse(e);
   }
-}
+});

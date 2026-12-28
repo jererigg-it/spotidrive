@@ -1,31 +1,26 @@
-import { NextRequest, NextResponse } from "next/server";
-import { cookies } from "next/headers";
+import { NextResponse } from "next/server";
 import { clientID, redirectLink, clientSecret } from "@/../secret/details";
-import { removeCook } from "@/app/spotify/util/cook";
+import { withUser } from "@/app/account/util/withUser";
+import { finishLogin } from "@/app/spotify/util/loginState";
 import { saveTokens } from "@/app/spotify/util/tokenStore";
 import { problem, fromSpotify } from "@/app/spotify/util/respond";
 
-export async function GET(request: NextRequest) {
-  const params = request.nextUrl.searchParams;
-
-  // The user pressed "Cancel" on Spotify's consent page (?error=access_denied).
-  const denied = params.get("error");
-  if (denied !== null) {
-    return problem("not_logged_in", "Spotify login was cancelled: " + denied);
-  }
-
-  const code = params.get("code");
-  const state = params.get("state");
-  if (code === null || state === null) {
+/**
+ * POST /spotify/api/callback { code, state }
+ * The app passes on what Spotify sent it, and the server swaps the code for
+ * tokens. The app never sees the tokens or the client secret.
+ */
+export const POST = withUser(async (user, request) => {
+  const body = await request.json().catch(() => null);
+  const code = body?.code;
+  const state = body?.state;
+  if (typeof code !== "string" || typeof state !== "string") {
     return problem("bad_input", "Missing code or state from Spotify");
   }
 
-  // The state must match the one /login saved, so a login started somewhere
-  // else can't be completed in this browser. One use only.
-  const saved = (await cookies()).get("spotify_state")?.value;
-  await removeCook("spotify_state");
-  if (saved === undefined || saved !== state) {
-    return problem("bad_input", "Login state didn't match; start again at /spotify/api/login");
+  // Must be a login this same user started. One use only.
+  if (!finishLogin(user.id, state)) {
+    return problem("bad_input", "This Spotify login has expired. Tap Connect Spotify again.");
   }
 
   const data = await fetch("https://accounts.spotify.com/api/token", {
@@ -47,17 +42,13 @@ export async function GET(request: NextRequest) {
   }
 
   const reply = await data.json();
-  // Keep the tokens on the backend (not in this browser's cookies), so the
-  // phone can use the same login. expires_in is in seconds; Date.now() is ms.
-  await saveTokens({
+  // expires_in is in seconds; Date.now() is ms.
+  await saveTokens(user.id, {
     access: reply.access_token,
     refresh: reply.refresh_token,
     expiresAt: Date.now() + reply.expires_in * 1000,
   });
 
-  // Don't echo the tokens back: they live in the token store now.
-  return NextResponse.json(
-    { loggedIn: true, scope: reply.scope },
-    { status: 200 },
-  );
-}
+  // Don't send the tokens back: they live in the token store now.
+  return new NextResponse(null, { status: 204 });
+});

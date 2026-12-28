@@ -2,21 +2,24 @@
 // Pulls the trip from Google, appends a new ETA snapshot if it changed, and
 // returns the immutable baseline, the latest estimate and the full history.
 import { NextResponse } from "next/server";
+import { withUser } from "@/app/account/util/withUser";
 import { isTripId, remainingNow } from "@/app/google/util/eta";
 import { errorResponse } from "@/app/google/util/navconnect";
 import { pollerStatus } from "@/app/google/util/poller";
-import { latestTripId } from "@/app/google/util/tripStore";
+import { ownTripId } from "@/app/google/util/tripStore";
 import { publicView, refreshTrip } from "@/app/google/util/trips";
 
-export async function GET(
-  _request: Request,
-  { params }: { params: Promise<{ id: string }> },
-) {
+type Context = { params: Promise<{ id: string }> };
+
+export const GET = withUser(async (user, _request, { params }: Context) => {
   const { id: raw } = await params;
-  const id = raw === "latest" ? await latestTripId() : raw;
-  if (!id) return NextResponse.json({ error: "No trips yet" }, { status: 404 });
-  if (!isTripId(id)) {
+  if (raw !== "latest" && !isTripId(raw)) {
     return NextResponse.json({ error: "Invalid trip id" }, { status: 400 });
+  }
+  const id = await ownTripId(user.id, raw);
+  if (!id) {
+    const error = raw === "latest" ? "No trips yet" : "Unknown trip";
+    return NextResponse.json({ error }, { status: 404 });
   }
   try {
     const rec = await refreshTrip(id);
@@ -28,4 +31,4 @@ export async function GET(
   } catch (e) {
     return errorResponse(e);
   }
-}
+});

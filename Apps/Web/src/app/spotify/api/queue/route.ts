@@ -1,16 +1,17 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
+import { withUser } from "@/app/account/util/withUser";
 import { RefreshToken } from "@/app/spotify/util/refresher";
 import { problem, fromSpotify } from "@/app/spotify/util/respond";
 
 // POST: queueing changes playback state, so it must not be a GET
 // (browsers, prefetchers and caches may repeat GETs).
-export async function POST(request: NextRequest) {
+export const POST = withUser(async (user, request) => {
   const TrackURI = request.nextUrl.searchParams.get("track");
   if (TrackURI === null) {
     return problem("bad_input");
   }
 
-  const token = await RefreshToken();
+  const token = await RefreshToken(user.id);
   if (token === undefined) {
     return problem("not_logged_in");
   }
@@ -33,7 +34,7 @@ export async function POST(request: NextRequest) {
 
   if (!data.ok) {
     return fromSpotify(data);
-  } 
-    
-  return new NextResponse(null, {status: 204},);
   }
+
+  return new NextResponse(null, { status: 204 });
+});

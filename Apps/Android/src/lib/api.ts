@@ -12,8 +12,24 @@ export type ApiResult<T = unknown> = {
 
 const TIMEOUT_MS = 15_000;
 
-// Proves to the backend that the call comes from this app (see Apps/Web/src/proxy.ts).
-const APP_SECRET = process.env.EXPO_PUBLIC_APP_SECRET ?? "";
+// This phone's personal key, sent with every request so the server knows who's
+// asking. settings.tsx keeps it in secure storage and sets it here.
+let phoneKey: string | null = null;
+let home = ""; // the server that issued it
+let signedOut: (() => void) | null = null;
+
+export function setPhoneKey(key: string | null, baseUrl = "") {
+  phoneKey = key;
+  home = baseUrl;
+}
+
+/** Calls `listener` when this phone's own server no longer knows its key. */
+export function onSignedOut(listener: () => void) {
+  signedOut = listener;
+  return () => {
+    signedOut = null;
+  };
+}
 
 export async function request<T = unknown>(
   baseUrl: string,
@@ -21,6 +37,7 @@ export async function request<T = unknown>(
   init: RequestInit = {},
 ): Promise<ApiResult<T>> {
   const started = Date.now();
+  const key = phoneKey;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   try {
@@ -28,7 +45,7 @@ export async function request<T = unknown>(
       ...init,
       headers: {
         Accept: "application/json",
-        "x-app-secret": APP_SECRET,
+        ...(key ? { Authorization: `Bearer ${key}` } : {}),
         ...(init.headers ?? {}),
       },
       signal: controller.signal,
@@ -42,6 +59,10 @@ export async function request<T = unknown>(
         body = text;
       }
     }
+    // Only our own server can end the session, and not with a late answer about an old key.
+    const code = (body as { code?: string } | null)?.code;
+    const ours = key !== null && key === phoneKey && baseUrl === home;
+    if (ours && res.status === 403 && code === "not_signed_in") signedOut?.();
     return { ok: res.ok, status: res.status, ms: Date.now() - started, body };
   } catch (e) {
     const aborted = e instanceof Error && e.name === "AbortError";
@@ -60,6 +81,20 @@ export async function request<T = unknown>(
 function joinUrl(base: string, path: string) {
   return base.replace(/\/+$/, "") + "/" + path.replace(/^\/+/, "");
 }
+
+// ---- Account ---------------------------------------------------------------
+
+export const account = {
+  /** Swaps an invite code for this phone's key. */
+  join: (base: string, code: string) =>
+    request<{ key: string; name: string }>(base, "/account/api/join", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code }),
+    }),
+  me: (base: string) => request<{ name: string; spotify: boolean }>(base, "/account/api/me"),
+  signOut: (base: string) => request(base, "/account/api/me", { method: "DELETE" }),
+};
 
 // ---- Google (Navigation Connect) ----------------------------------------
 
@@ -165,11 +200,21 @@ export const spotify = {
   /** Tracks of one playlist (same shape as search hits). */
   playlistTracks: (base: string, id: string) =>
     request<SearchHit[]>(base, `/spotify/api/playlists/${encodeURIComponent(id)}`),
-  /** Deletes the Spotify cookies on the backend. */
+  /** The Spotify page to open to connect an account. */
+  startLogin: (base: string) =>
+    request<{ url: string }>(base, "/spotify/api/login", { method: "POST" }),
+  /** Passes on what Spotify sent back; the server fetches the tokens itself. */
+  finishLogin: (base: string, code: string, state: string) =>
+    request(base, "/spotify/api/callback", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code, state }),
+    }),
+  /** Deletes this user's Spotify login on the server. */
   logout: (base: string) => request(base, "/spotify/api/logout", { method: "POST" }),
 };
 
-// ---- Drive music (the DJ on the PC) ---------------------------------------
+// ---- Drive music (the DJ on the server) ---------------------------------------
 
 export type DriveEnding = "pause" | "continue" | "arrive" | "arrive-quick";
 
@@ -226,7 +271,7 @@ export const drive = {
 /** The backend's own message for a failed call, or the best we can say. */
 export function errorText(res: ApiResult): string {
   if (res.status === 0) {
-    return "Can't reach the server. Check that Tailscale and the backend are on.";
+    return "Can't reach the server. Check the address, and that Tailscale and the server are on.";
   }
   const body = res.body as { error?: string } | string | null;
   if (body && typeof body === "object" && body.error) return body.error;

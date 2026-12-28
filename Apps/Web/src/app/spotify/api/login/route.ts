@@ -1,7 +1,7 @@
-import { randomInt } from "node:crypto";
 import { NextResponse } from "next/server";
 import { clientID, redirectLink } from "@/../secret/details";
-import { registerCook } from "@/app/spotify/util/cook";
+import { withUser } from "@/app/account/util/withUser";
+import { startLogin } from "@/app/spotify/util/loginState";
 
 const SCOPES = [
   "user-modify-playback-state",
@@ -11,30 +11,21 @@ const SCOPES = [
   "playlist-read-collaborative",
 ].join(" ");
 
-export async function GET() {
-  const state = generateRandomString(16);
-
+/**
+ * POST /spotify/api/login -> { url }
+ * The Spotify page the app should open. Spotify then sends the user back to
+ * the app (redirectLink), which finishes with POST /spotify/api/callback.
+ */
+export const POST = withUser(async (user) => {
   const url = new URL("https://accounts.spotify.com/authorize");
   url.search = new URLSearchParams({
     response_type: "code",
     client_id: clientID,
     scope: SCOPES,
     redirect_uri: redirectLink,
-    state: state,
+    // Comes back with the login, to check it's the same user finishing it.
+    state: startLogin(user.id),
   }).toString();
 
-  // Remember the state so the callback can check Spotify sent back the same one
-  // (stops someone else's login being slipped into this browser). 10 minutes.
-  await registerCook("spotify_state", state, undefined, 600);
-
-  return NextResponse.redirect(url);
-}
-
-function generateRandomString(length: number): string {
-  const characters =
-    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-  return Array.from(
-    { length },
-    () => characters[randomInt(characters.length)],
-  ).join("");
-}
+  return NextResponse.json({ url: url.toString() });
+});

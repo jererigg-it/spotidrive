@@ -1,12 +1,12 @@
 // Spotify tab: calls Jerry's /spotify/api routes.
-// The backend keeps the Spotify tokens itself (data/spotify-tokens.json), so
-// after one login from the PC browser on 127.0.0.1 the phone can use them too.
+// Each user connects their own Spotify. The login happens on Spotify's page,
+// comes back through spotify-login.tsx, and the tokens stay on the server.
+// Until then this tab only offers to connect; disconnecting is on Settings.
 import { router } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { Image, Linking, Pressable, ScrollView, Text, View } from "react-native";
 import { Button, Field, Note, ResponseView, Section, colors, styles } from "@/components/ui";
 import {
-  SPOTIFY_MANAGE_APPS_URL,
   errorText,
   formatSeconds,
   spotify,
@@ -16,7 +16,7 @@ import {
   type PlaylistSummary,
   type SearchHit,
 } from "@/lib/api";
-import { useSettings } from "@/lib/settings";
+import { useSettings, useSpotifyCheck } from "@/lib/settings";
 
 // How long the "Added to queue" banner stays up.
 const TOAST_MS = 2500;
@@ -24,7 +24,7 @@ const TOAST_MS = 2500;
 type Toast = { text: string; ok: boolean };
 
 export default function SpotifyScreen() {
-  const { baseUrl } = useSettings();
+  const { baseUrl, spotifyConnected } = useSettings();
   const [busy, setBusy] = useState<string | null>(null);
   const [playing, setPlaying] = useState<ApiResult<NowPlaying> | null>(null);
   const [track, setTrack] = useState("");
@@ -36,7 +36,16 @@ export default function SpotifyScreen() {
   const [filter, setFilter] = useState("");
   const [lists, setLists] = useState<ApiResult<PlaylistSummary[]> | null>(null);
   const [picked, setPicked] = useState<PlaylistSummary | null>(null);
-  const [loggedOut, setLoggedOut] = useState<ApiResult | null>(null);
+  useSpotifyCheck();
+
+  // Nothing shown from Spotify should outlive a disconnect.
+  useEffect(() => {
+    if (spotifyConnected !== false) return;
+    setPlaying(null);
+    setSearch(null);
+    setLists(null);
+    setPicked(null);
+  }, [spotifyConnected]);
 
   async function run<T>(key: string, fn: () => Promise<T>) {
     setBusy(key);
@@ -71,18 +80,11 @@ export default function SpotifyScreen() {
     }
   }
 
-  function disconnect() {
-    run("logout", async () => {
-      const res = await spotify.logout(baseUrl);
-      setLoggedOut(res);
-      if (res.ok) {
-        // Nothing shown from Spotify should outlive the disconnect.
-        setPlaying(null);
-        setSearch(null);
-        setToast(null);
-        setLists(null);
-        setPicked(null);
-      }
+  function connect() {
+    void run("connect", async () => {
+      const res = await spotify.startLogin(baseUrl);
+      if (res.ok && res.body && typeof res.body === "object") await Linking.openURL(res.body.url);
+      else showToast({ text: `Couldn't start: ${errorText(res)}`, ok: false });
     });
   }
 
@@ -92,102 +94,88 @@ export default function SpotifyScreen() {
   return (
     <View style={{ flex: 1 }}>
     <ScrollView style={styles.screen} contentContainerStyle={styles.scroll}>
-      <Section title="Sign-in">
-        <Note>
-          Log in once from the PC browser at http://127.0.0.1:3000/spotify/api/login. The backend
-          keeps the tokens, so this phone uses the same login. HTTP 401 here means nobody is logged
-          in (or you disconnected).
-        </Note>
-      </Section>
-
-      <Section title="Now playing">
-        <Button
-          title="What's playing?"
-          onPress={() => run("playing", async () => setPlaying(await spotify.playing(baseUrl)))}
-          busy={busy === "playing"}
-        />
-        <NowPlayingView result={playing} />
-      </Section>
-
-      <Section title="Playlists">
-        <Field label="Name contains (optional)" value={filter} onChangeText={setFilter} />
-        <Button
-          title="Load playlists"
-          onPress={() =>
-            run("lists", async () => setLists(await spotify.playlists(baseUrl, filter.trim())))
-          }
-          busy={busy === "lists"}
-        />
-        {playlists.map((p) => (
-          <Pressable
-            key={p.id}
-            onPress={() => setPicked(p)}
-            style={({ pressed }) => [rowStyle, { opacity: pressed ? 0.6 : 1 }]}
-          >
-            <Cover uri={p.image} />
-            <View style={{ flex: 1 }}>
-              <Text style={titleStyle(picked?.id === p.id)} numberOfLines={1}>
-                {p.name}
-              </Text>
-              <Text style={styles.note}>{p.tracks} tracks</Text>
-            </View>
-          </Pressable>
-        ))}
-        {!playlists.length && <ResponseView label="Playlists" result={lists} />}
-        {lists?.ok && !playlists.length && <Note>No playlists match.</Note>}
-      </Section>
-
-      {picked && (
-        <Section title={picked.name}>
-          <SpotifyLink url={`https://open.spotify.com/playlist/${picked.id}`} />
-          <Button
-            title="Use for this drive"
-            onPress={() =>
-              router.push({ pathname: "/drive-music", params: { id: picked.id, name: picked.name } })
-            }
-          />
+      {spotifyConnected === false ? (
+        <Section title="Connect Spotify">
+          <Note>Connect your Spotify Premium account so the app can queue music for you.</Note>
+          <Button title="Connect Spotify" onPress={connect} busy={busy === "connect"} />
         </Section>
-      )}
-
-      <Section title="Search & queue">
-        <Field label="Track" value={track} onChangeText={setTrack} autoCapitalize="words" />
-        <Field label="Artist" value={artist} onChangeText={setArtist} autoCapitalize="words" />
-        <Button
-          title="Search"
-          onPress={() =>
-            run("search", async () => setSearch(await spotify.search(baseUrl, track, artist)))
-          }
-          busy={busy === "search"}
-          disabled={!track.trim() || !artist.trim()}
-        />
-        {hits.map((h) => (
-          <TrackRow
-            key={h.uri}
-            hit={h}
-            onQueue={() => queue(h)}
-            adding={queuing === h.uri}
-            locked={queuing !== null}
+      ) : (
+        <>
+        <Section title="Now playing">
+          <Button
+            title="What's playing?"
+            onPress={() => run("playing", async () => setPlaying(await spotify.playing(baseUrl)))}
+            busy={busy === "playing"}
           />
-        ))}
-        {!hits.length && <ResponseView label="Search" result={search} />}
-      </Section>
+          <NowPlayingView result={playing} />
+        </Section>
 
-      <Section title="Disconnect Spotify">
-        <Note>
-          Signs SpotiDrive out of Spotify by deleting the backend&apos;s saved tokens. To remove
-          SpotiDrive&apos;s access completely, also remove it from your Spotify account&apos;s apps
-          page.
-        </Note>
-        <Button title="Disconnect" onPress={disconnect} busy={busy === "logout"} />
-        <Button
-          title="Open Spotify's apps page"
-          secondary
-          onPress={() => Linking.openURL(SPOTIFY_MANAGE_APPS_URL)}
-        />
-        <ResponseView label="Logout" result={loggedOut} />
-      </Section>
+        <Section title="Playlists">
+          <Field label="Name contains (optional)" value={filter} onChangeText={setFilter} />
+          <Button
+            title="Load playlists"
+            onPress={() =>
+              run("lists", async () => setLists(await spotify.playlists(baseUrl, filter.trim())))
+            }
+            busy={busy === "lists"}
+          />
+          {playlists.map((p) => (
+            <Pressable
+              key={p.id}
+              onPress={() => setPicked(p)}
+              style={({ pressed }) => [rowStyle, { opacity: pressed ? 0.6 : 1 }]}
+            >
+              <Cover uri={p.image} />
+              <View style={{ flex: 1 }}>
+                <Text style={titleStyle(picked?.id === p.id)} numberOfLines={1}>
+                  {p.name}
+                </Text>
+                <Text style={styles.note}>{p.tracks} tracks</Text>
+              </View>
+            </Pressable>
+          ))}
+          {!playlists.length && <ResponseView label="Playlists" result={lists} />}
+          {lists?.ok && !playlists.length && <Note>No playlists match.</Note>}
+        </Section>
 
-      <Note>Track names, playlists and cover art are provided by Spotify.</Note>
+        {picked && (
+          <Section title={picked.name}>
+            <SpotifyLink url={`https://open.spotify.com/playlist/${picked.id}`} />
+            <Button
+              title="Use for this drive"
+              onPress={() =>
+                router.push({ pathname: "/drive-music", params: { id: picked.id, name: picked.name } })
+              }
+            />
+          </Section>
+        )}
+
+        <Section title="Search & queue">
+          <Field label="Track" value={track} onChangeText={setTrack} autoCapitalize="words" />
+          <Field label="Artist" value={artist} onChangeText={setArtist} autoCapitalize="words" />
+          <Button
+            title="Search"
+            onPress={() =>
+              run("search", async () => setSearch(await spotify.search(baseUrl, track, artist)))
+            }
+            busy={busy === "search"}
+            disabled={!track.trim() || !artist.trim()}
+          />
+          {hits.map((h) => (
+            <TrackRow
+              key={h.uri}
+              hit={h}
+              onQueue={() => queue(h)}
+              adding={queuing === h.uri}
+              locked={queuing !== null}
+            />
+          ))}
+          {!hits.length && <ResponseView label="Search" result={search} />}
+        </Section>
+
+        <Note>Track names, playlists and cover art are provided by Spotify.</Note>
+        </>
+      )}
     </ScrollView>
     {toast && (
       // Floats over the bottom of the screen; tap to dismiss early.

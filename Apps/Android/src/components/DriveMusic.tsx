@@ -1,4 +1,4 @@
-// "Drive music": shows what the DJ on the PC is doing, with a Stop button.
+// "Drive music": shows what your DJ on the server is doing, with a Stop button.
 // It's started from a playlist on the Spotify tab. Like the trip, all of its
 // state lives on the backend, so restarting the app doesn't interrupt it.
 import { useState } from "react";
