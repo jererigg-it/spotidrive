@@ -11,7 +11,7 @@ import { ownTripId, readRecord } from "@/app/google/util/tripStore";
 import { latestReading } from "@/app/google/util/routeTrips";
 import { refreshTrip } from "@/app/google/util/trips";
 import { addToQueue, currentSong, pausePlayback, SpotifyError } from "@/app/spotify/util/player";
-import { addSong, describeEnding, endingOf, newState, overlapOf, step } from "./djSteps";
+import { addSong, changeEnding, describeEnding, endingOf, newState, overlapOf, songsLeft, step } from "./djSteps";
 import type { Deps, DjSong, DjState, Drive, Ending, LogEvent } from "./djSteps";
 import { newLog, type DriveLog } from "./driveLog";
 import { pickNext, type Plan } from "./songPicker";
@@ -139,6 +139,18 @@ export function stopDj(userId: string, reason = "Stopped"): void {
   if (session) finish(session, reason);
 }
 
+/** Stops the DJ and the music. False if Spotify may still be playing. */
+export async function stopMusic(userId: string): Promise<boolean> {
+  stopDj(userId);
+  try {
+    await pausePlayback(userId);
+    return true;
+  } catch (e) {
+    // Spotify answers 403 if it's already paused, and 404 if it's closed.
+    return e instanceof SpotifyError && (e.status === 403 || e.status === 404);
+  }
+}
+
 /** The user queued a song themselves, so the DJ has to plan around it. */
 export function songAdded(userId: string, song: DjSong): void {
   const session = djs.get(userId);
@@ -149,7 +161,7 @@ export function songAdded(userId: string, song: DjSong): void {
 export function setDjEnding(userId: string, ending: Ending): void {
   const session = djs.get(userId);
   if (!session || session.stoppedReason || session.state.ending === ending) return;
-  session.state.ending = ending;
+  changeEnding(session.state, ending);
   session.log({ kind: "ending changed", ending });
 }
 
@@ -166,6 +178,7 @@ export function djStatus(userId: string) {
     // Optional because a DJ started before a dev hot-reload won't have a plan.
     favourites: s.state.plan?.last.length ?? 0,
     lastError: s.lastError,
+    ...(s.stoppedReason ? {} : { ending: s.state.ending, ...songsLeft(s.state) }),
     /** e.g. "The music ended 20 s after you arrived"; null until it's over. */
     result: s.stoppedReason ? describeEnding(s.state) : null,
   };

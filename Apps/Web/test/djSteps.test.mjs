@@ -2,7 +2,7 @@
 // Whole drives with a pretend Spotify, a pretend Google and a pretend clock.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ENDINGS, addSong, describeEnding, endingOf, newState, step } from "../src/app/drive/util/djSteps.ts";
+import { ENDINGS, addSong, changeEnding, describeEnding, endingOf, newState, songsLeft, step } from "../src/app/drive/util/djSteps.ts";
 import { pickNext } from "../src/app/drive/util/songPicker.ts";
 
 const sec = (s) => s * 1000;
@@ -508,4 +508,35 @@ test("Maps was right: no extra song is queued after arriving", async () => {
   const w = world({ driveSecs: 900 });
   await run(w);
   assert.equal(w.queue.length, 0);
+});
+
+// ---- What the app draws ------------------------------------------------------------
+
+test("the songs still to come: the next one, then the favourites that haven't played", () => {
+  const [a, b, c] = [song("a", 180), song("b", 200), song("c", 240)];
+  const s = newState([a, b, c], undefined, "arrive", { first: [], last: [a, b, c] });
+  assert.deepEqual(songsLeft(s), {
+    nextMs: null,
+    favouritesLeft: [{ name: "a", ms: sec(180) }, { name: "b", ms: sec(200) }, { name: "c", ms: sec(240) }],
+  });
+  s.played.push("a"); // on now
+  s.played.push("b"); // queued
+  s.next = b;
+  assert.deepEqual(songsLeft(s), { nextMs: sec(200), favouritesLeft: [{ name: "c", ms: sec(240) }] });
+});
+
+test("a song the user added counts as the next one", () => {
+  const s = newState(pool);
+  addSong(s, song("mine", 200));
+  assert.equal(songsLeft(s).nextMs, sec(200));
+});
+
+test("Keep playing in the last seconds of the last song: it isn't paused after all", async () => {
+  const w = world({ driveSecs: 900 });
+  const s = newState(pool);
+  while (!s.pauseNext) w.advance((await step(s, w.deps)).waitMs);
+  // The very last moment: the next look would have paused it.
+  changeEnding(s, "continue");
+  assert.deepEqual(await step(s, w.deps), { stop: "You've arrived" });
+  assert.equal(w.paused, false);
 });
