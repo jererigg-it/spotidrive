@@ -4,7 +4,7 @@ _Last updated 29 Dec 2026 (session 14). For the next Claude Code session._
 
 ## Where things stand (29 Dec 2026)
 - **Fitting songs to a real drive works; stopping on arrival didn't.** On the first drive our last song ended 22 s before Maps registered the arrival, but Spotify then played on and was never paused. Fixed on 29 Dec and tested in simulated drives only (Session 14).
-- **What's running:** the live server is on the spare Windows 11 PC, with the latest `dev-main` code (29 Dec, including "Still playing on arrival"). The S23 and the A52s have the matching app. `main` is behind `dev-main`.
+- **What's running:** the live server is on the spare Windows 11 PC, with the same code as `main` (29 Dec, including "Still playing on arrival"). The S23 and the A52s have the matching app. `dev-main` was merged into `main` on 29 Dec and deleted; **new work goes on `dev-serious`**.
 - **The app:** one trip screen that shows one step at a time: where to, music, what happens on arrival, then the trip. Settings is a button at the top right. "Add a song" is on the driving screen.
 - **Tests:** 153 server tests, run with `npm run test:google` from `Apps/Web`. They include the app's own rule for which step to show.
 
@@ -392,7 +392,7 @@ _The current ones are in "Where things stand" at the top._
    - Don't break Spotify's `127.0.0.1` redirect.
    - The Google endpoints have no auth. Acceptable for a LAN proof of concept, but note it.
 4. After approval: proof-of-concept drive. Create a trip, launch Maps, accept consent, drive, and confirm at least one ETA update is stored.
-5. Commit only when Jerry asks (branch `dev-main`). _(Stale: sessions 3, 4 and 4b are committed and pushed as `37023bed`, `aa834dcd`, `7114159c`; checked 4 Dec. See `NEXT_SESSION.md` for the current plan.)_
+5. Commit only when Jerry asks (branch `dev-main` then, `dev-serious` now). _(Stale: sessions 3, 4 and 4b are committed and pushed as `37023bed`, `aa834dcd`, `7114159c`; checked 4 Dec. See `NEXT_SESSION.md` for the current plan.)_
 
 ## Navigation Connect facts confirmed this session (docs, 23 Nov)
 - CreateTrip: `POST v1/projects/{project}/trips?tripId=<uuid>`, body `{ androidAppId, config }`. No destination field: the destination goes only in the launch URL.

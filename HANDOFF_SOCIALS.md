@@ -103,7 +103,7 @@ A public release also needs the new name, Spotify's approval for more users, pro
 
 ## For anyone opening the code
 
-The repository is public, as part of Jerry's portfolio. The latest work is on the `dev-main` branch. Keep real addresses, trip details and secrets out of it, notes included.
+The repository is public, as part of Jerry's portfolio. The latest work is on the `dev-serious` branch. Keep real addresses, trip details and secrets out of it, notes included.
 
 - `Apps/Android`: the phone app (Expo and React Native).
 - `Apps/Web`: the server (Next.js), with a `google` half for trips and a `spotify` half for music.
