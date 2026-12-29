@@ -1,8 +1,8 @@
 // The only screen a signed-out phone sees: enter an invite code once.
 import { useState } from "react";
-import { ScrollView } from "react-native";
 import { Agreement } from "@/components/Agreement";
-import { Button, Field, Note, Section, styles } from "@/components/ui";
+import { SheetScreen } from "@/components/Layout";
+import { Button, Field, Note } from "@/components/ui";
 import { DEFAULT_URL, useSettings } from "@/lib/settings";
 
 export default function JoinScreen() {
@@ -20,33 +20,27 @@ export default function JoinScreen() {
   }
 
   return (
-    <ScrollView
-      style={styles.screen}
-      contentContainerStyle={styles.scroll}
-      keyboardShouldPersistTaps="handled"
-    >
-      <Section title="Welcome">
-        <Note>Enter the server address and invite code you were sent. You only do this once.</Note>
-        <Field
-          label="Server address"
-          value={url}
-          onChangeText={setUrl}
-          keyboardType="url"
-          placeholder="https://…"
-        />
-        <Field
-          label="Invite code"
-          value={code}
-          onChangeText={setCode}
-          autoCapitalize="characters"
-          placeholder="ABCD-2345"
-          returnKeyType="go"
-          onSubmitEditing={submit}
-        />
-        <Agreement />
-        <Button title="Join" onPress={submit} busy={busy} disabled={!url.trim() || !code.trim()} />
-        {problem && <Note>{problem}</Note>}
-      </Section>
-    </ScrollView>
+    <SheetScreen title="Welcome">
+      <Note>Enter the server address and invite code you were sent. You only do this once.</Note>
+      <Field
+        label="Server address"
+        value={url}
+        onChangeText={setUrl}
+        keyboardType="url"
+        placeholder="https://…"
+      />
+      <Field
+        label="Invite code"
+        value={code}
+        onChangeText={setCode}
+        autoCapitalize="characters"
+        placeholder="ABCD-2345"
+        returnKeyType="go"
+        onSubmitEditing={submit}
+      />
+      <Agreement />
+      <Button title="Join" onPress={submit} busy={busy} disabled={!url.trim() || !code.trim()} />
+      {problem && <Note>{problem}</Note>}
+    </SheetScreen>
   );
 }

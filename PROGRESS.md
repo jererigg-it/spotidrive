@@ -1,17 +1,20 @@
 # Spotidrive: Google Navigation Connect progress / handoff
 
-_Last updated 29 Dec 2026 (session 14). For the next Claude Code session._
+_Last updated 29 Dec 2026 (session 15). For the next Claude Code session._
 
 ## Where things stand (29 Dec 2026)
 - **Fitting songs to a real drive works; stopping on arrival didn't.** On the first drive our last song ended 22 s before Maps registered the arrival, but Spotify then played on and was never paused. Fixed on 29 Dec and tested in simulated drives only (Session 14).
 - **What's running:** the live server is on the spare Windows 11 PC, with the same code as `main` (29 Dec, including "Still playing on arrival"). The S23 and the A52s have the matching app. `dev-main` was merged into `main` on 29 Dec and deleted; **new work goes on `dev-serious`**.
 - **The app:** one trip screen that shows one step at a time: where to, music, what happens on arrival, then the trip. Settings is a button at the top right. "Add a song" is on the driving screen.
-- **Tests:** 153 server tests, run with `npm run test:google` from `Apps/Web`. They include the app's own rule for which step to show.
+- **Themes: Road and Tape are built, by day and night, on `dev-serious`** (Session 15). The server and phones don't have them yet. **Update the server before the phones:** an old server would save "Keep playing" as the choice for every trip.
+- **Tests:** 182, run with `npm run test:google` from `Apps/Web`. They include the app's own rule for which step to show.
 
 **Not tried for real yet**
 - The music stopping after arriving, since the fix.
 - The new song choice near the end ("Still playing on arrival", Session 14).
-- A whole drive with the new layout.
+- A whole drive with the new layout or the themes.
+- The app going dark with the phone. Night was tested by forcing it in the code.
+- "Stop music" pausing the real Spotify.
 - "Add a song" while music is playing. The search and adding a song work on the S23; the DJ planning around it is only simulated.
 - Favourites, and the "Keep the music going" ending, on a drive.
 - Following a real walk, bike ride, bus or train.
@@ -339,6 +342,41 @@ Backend + Metro on the PC, A52 on Tailscale over mobile data.
 - **"Add a song" (29 Dec, Jerry):** search and queue moved to its own screen, `app/add-song.tsx`, opened while the music is running. The DJ used to queue its own song on top of an added one, which made the music run minutes late and left songs in the queue. `/spotify/api/queue` now tells it (`songAdded` in `dj.ts`), and it queues nothing until the added song is playing. Songs added in Spotify itself still aren't seen.
 - **Checked (29 Dec):** the new screens on an emulator with a pretend server, including losing the server, restarting mid-trip, sharing a place and a walk. Then on the S23 with real Spotify: starting the music, searching and adding a song, with playback paused.
 - **Two endings (28 Dec, Jerry):** `arrive` ("Finish the song, then stop", the default) and `continue` ("Keep the music going"), asked just before the music starts. `pause` and `arrive-quick` are deleted; a saved one becomes `arrive`.
+
+## Session 15 (29 Dec): themes
+All five stages of `docs/superpowers/specs/2026-12-29-themes-design.md` are built.
+
+- **Two themes, Road and Tape**, chosen in Settings and saved on the phone under its own key, so signing out doesn't reset them. "Dark at night" follows the phone.
+- **How colours work:** `useStyles()` for the shared styles, `useTheme()` for a colour, `themedStyles()` for a file's own styles. Colours are named by job (`sheet`, `chosen`), and tests check that they're readable and that no screen names a real colour.
+- **The picture shows the trip.** `songStretches.ts` turns the time left into stretches: the song on now, the next one, music still being chosen, then the favourites. Road paints them along the road and Tape lists them on the card. The car is always in the middle of the road.
+- **Labels on the road** take the closest free place to their own stretch, and are left out if there's no room (`placeLabels`).
+- **Movement** only runs while music plays, and not at all if the phone reduces motion.
+- **The extra trip controls** (ending, distance, change the music, end the trip, settings) are on a sheet behind the song panel.
+
+**Jerry's decisions (29 Dec)**
+- "Stop music" and "Stop now" also pause Spotify.
+- Playlists still load only when "Load playlists" is pressed.
+- "Keep playing" after arriving counts for that trip only, as designed.
+
+**Server:** `/drive/api/music` also sends `nextMs` and `favouritesLeft`. PATCH takes `justThisTrip`. DELETE pauses Spotify and says so in `paused`.
+
+**Also fixed:** a place shared while the app was closed opened the share screen twice, so Back seemed to do nothing.
+
+**Packages:** `react-native-svg`, `expo-font`, `@expo-google-fonts/lexend`, `archivo` and `kalam`, plus the file `ArchivoExpanded-Black.ttf`. The fonts are built into the app, so the phones need a new build.
+
+**New files** (in `Apps/Android` unless it says otherwise)
+- `src/theme/`: `themes.ts`, `theme.tsx`
+- `src/pictures/`: `Picture.tsx`, `RoadPicture.tsx`, `TapePicture.tsx`, `ThemeCard.tsx`, `Icon.tsx`, `roadShape.ts`, `motion.ts`
+- `src/components/Layout.tsx`
+- `src/lib/`: `songStretches.ts`, `tripWords.ts`, `usePlaying.ts`
+- `assets/fonts/`: `ArchivoExpanded-Black.ttf` and its licence
+- `Apps/Web/test/`: `themes.test.mjs`, `tripPicture.test.mjs`, `tripWords.test.mjs`
+- `docs/`: the design, its pictures, and `superpowers/plans/2026-12-29-theme-support.md` (stage 1's plan)
+- Deleted: `src/components/TripStatus.tsx`. Its content is in `Going.tsx` and `tripWords.ts`.
+
+**Checked on the S23** with a separate test copy and a pretend server, since removed: the main screens in both themes, day and night; a 360-wide screen; text at 1.5 times; long names; no connection; restarting mid-trip; changing theme mid-trip. The A52s wasn't used.
+
+**Watch out:** `expo prebuild` empties `android/`, including the last built app in `android/app/build/outputs/`. Copy that out first.
 
 ## Decisions (confirmed by Jerry, 23 Nov)
 - **The repo is public (28 Dec):** Jerry wants it for his portfolio. Never put real addresses, destinations or trip details in notes, tests or commits. Two addresses were scrubbed from the `dev-main` history before merging, so its commit ids from 26 Nov onwards changed.

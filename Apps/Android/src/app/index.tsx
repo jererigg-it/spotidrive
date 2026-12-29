@@ -3,14 +3,13 @@
 // Maps comes before music because it's what tells us how long a drive has left:
 // until it's navigating, there's no time to fit the songs to.
 import { useEffect, useRef, useState } from "react";
-import { Keyboard, ScrollView, Text } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Keyboard, TextInput, View } from "react-native";
 import { ConnectSpotify } from "@/components/ConnectSpotify";
 import { Going } from "@/components/Going";
-import { ModePicker } from "@/components/ModePicker";
+import { PictureScreen, SheetScreen, openSettings } from "@/components/Layout";
+import { ModeNotes, ModePicker } from "@/components/ModePicker";
 import { Playlists } from "@/components/Playlists";
-import { TripStatus } from "@/components/TripStatus";
-import { Button, Field, Note, Section, StepLabel, styles } from "@/components/ui";
+import { Button, Heading, Note, SquareButton, UnderHeading, useStyles } from "@/components/ui";
 import {
   drive,
   errorText,
@@ -26,14 +25,17 @@ import { useSettings, useSpotifyCheck } from "@/lib/settings";
 import { startTrip } from "@/lib/startTrip";
 import { follow, mayUseLocation, stopFollowing } from "@/lib/tripLocation";
 import { isLive, tripStep } from "@/lib/tripStep";
+import { placeOf } from "@/lib/tripWords";
 import { usePolling } from "@/lib/usePolling";
+import { Picture } from "@/pictures/Picture";
+import { useTheme } from "@/theme/theme";
 
 const POLL_MS = 15_000; // Google updates roughly every 60 s; 15 s is plenty.
 
 export default function TripScreen() {
+  const styles = useStyles();
   const { baseUrl, spotifyConnected } = useSettings();
-  const insets = useSafeAreaInsets();
-  const padding = [styles.scroll, { paddingBottom: 24 + insets.bottom }];
+  const { colors, fonts, radius } = useTheme();
   const [trip, setTrip] = useState<TripView | null>(null);
   const [music, setMusic] = useState<DriveMusicStatus | null>(null);
   const [loaded, setLoaded] = useState(false);
@@ -130,9 +132,23 @@ export default function TripScreen() {
   const followed = !!trip && trip.mode !== "drive" && isLive(trip);
   const needsSpotify = spotifyConnected === false && (step === "where" || step === "music");
 
+  /** Anything that needs saying, whichever step is showing. */
+  const messages = (on: "sheet" | "panel") => (
+    <>
+      {offline && <Note on={on}>Not up to date: {offline}</Note>}
+      {notSharing && step !== "where" && (
+        <Note on={on}>
+          {APP_NAME} can&apos;t see your location, so the time left won&apos;t keep up. Allow it in
+          Android&apos;s settings, then come back here.
+        </Note>
+      )}
+      {problem && <Note on={on}>{problem}</Note>}
+    </>
+  );
+
   if (!loaded) {
     return (
-      <ScrollView style={styles.screen} contentContainerStyle={padding}>
+      <SheetScreen title={APP_NAME} settings>
         <Note>{offline ?? "Checking your trip…"}</Note>
         {offline && (
           <Button
@@ -145,112 +161,141 @@ export default function TripScreen() {
             busy={busy === "retry"}
           />
         )}
-      </ScrollView>
+      </SheetScreen>
+    );
+  }
+
+  if (needsSpotify) return <ConnectSpotify offline={offline} />;
+
+  if (step === "where") {
+    return (
+      <PictureScreen
+        key="where"
+        heading={
+          <View style={{ gap: 16 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
+              <View style={{ flex: 1 }}>
+                <Heading size={60}>Where to?</Heading>
+              </View>
+              <SquareButton icon="settings" label="Settings" onPress={openSettings} />
+            </View>
+            <TextInput
+              accessibilityLabel="Place or address"
+              value={destination}
+              onChangeText={setDestination}
+              placeholder="Place or address"
+              placeholderTextColor={colors.off}
+              cursorColor={colors.placeText}
+              selectionColor={colors.off}
+              autoCapitalize="words"
+              autoCorrect={false}
+              returnKeyType="go"
+              onSubmitEditing={() => destination.trim() && start()}
+              style={{
+                minHeight: 72,
+                paddingHorizontal: 22,
+                borderRadius: radius.button,
+                backgroundColor: colors.place,
+                color: colors.placeText,
+                fontFamily: fonts.semi,
+                fontSize: 24,
+              }}
+            />
+            <ModePicker value={mode} onPick={setMode} disabled={busy === "start"} />
+          </View>
+        }
+        picture={(space) => <Picture {...space} scene="setting off" label={destination.trim()} />}
+        panel={
+          <>
+            {messages("panel")}
+            {detour === null && trip?.state === "CLIENT_ERROR" && (
+              <Note on="panel">Maps couldn&apos;t follow your last trip. Try starting it again.</Note>
+            )}
+            <Button title="Start in Maps" onPress={start} busy={busy === "start"} disabled={!destination.trim()} height={72} />
+            {detour === "where" && <Button title="Back to your trip" onPress={() => setDetour(null)} kind="second" height={56} />}
+            {mode === "drive" ? (
+              <Note on="panel">
+                Let Maps share your trip when it asks. You can also share a place here straight from Google Maps.
+              </Note>
+            ) : (
+              <ModeNotes mode={mode} on="panel" />
+            )}
+            {detour === null && music?.result && <Note on="panel">Last trip: {music.result}.</Note>}
+          </>
+        }
+      />
+    );
+  }
+
+  if (step === "maps" && trip) {
+    const place = placeOf(trip);
+    return (
+      <PictureScreen
+        key="maps"
+        heading={
+          <View style={{ gap: 6 }}>
+            <Heading size={50}>Over to Maps</Heading>
+            <UnderHeading size={18}>Start navigation there, then come back.</UnderHeading>
+          </View>
+        }
+        picture={(space) => <Picture {...space} scene="setting off" label={place ?? ""} />}
+        panel={
+          <>
+            {messages("panel")}
+            {place && <Note on="panel">Going to {place}</Note>}
+            <Note on="panel">Your time can take a minute to arrive. If Maps was already navigating, end that first.</Note>
+            {link ? (
+              <Button title="Open Maps" onPress={() => openMaps(link)} height={72} />
+            ) : (
+              // The link isn't kept, so it's gone if Android closed the app meanwhile.
+              <Note on="panel">Didn&apos;t start in Maps? Tap &quot;Change place&quot; and enter the place again.</Note>
+            )}
+            <View style={styles.buttons}>
+              <Button title="Choose music" onPress={() => setDetour("music")} kind="second" height={56} grow />
+              <Button title="Change place" onPress={() => setDetour("where")} kind="second" height={56} grow />
+            </View>
+          </>
+        }
+      />
+    );
+  }
+
+  if (step === "going" && music) {
+    return (
+      <Going
+        key="going"
+        trip={trip}
+        music={music}
+        onMusic={setMusic}
+        onChangeMusic={() => setDetour("music")}
+        onProblem={setProblem}
+        onEndTrip={followed ? () => void endTrip(trip.tripId) : undefined}
+        messages={messages}
+        onOpenMaps={trip?.state === "NEW" && link ? () => void openMaps(link) : undefined}
+      />
     );
   }
 
   return (
-    <ScrollView
-      style={styles.screen}
-      contentContainerStyle={padding}
-      // Without this, the first tap after typing only closes the keyboard.
-      keyboardShouldPersistTaps="handled"
-    >
-      {offline && <Note>Not up to date: {offline}</Note>}
-      {needsSpotify && <ConnectSpotify />}
-
-      {step === "where" && !needsSpotify && (
+    <Playlists
+      key={baseUrl}
+      trip={trip}
+      onPicked={() => setDetour(null)}
+      messages={
         <>
-          <StepLabel>Step 1 of 3</StepLabel>
-          <Text style={styles.heading}>Where are you going?</Text>
-          <Section>
-            <Field
-              label="Place or address"
-              value={destination}
-              onChangeText={setDestination}
-              placeholder="e.g. Calgary Tower, Calgary"
-              autoCapitalize="words"
-              returnKeyType="go"
-              onSubmitEditing={() => destination.trim() && start()}
-            />
-            <ModePicker value={mode} onPick={setMode} disabled={busy === "start"} />
-            <Button
-              title="Start in Maps"
-              onPress={start}
-              busy={busy === "start"}
-              disabled={!destination.trim()}
-            />
-            {mode === "drive" && (
-              <Note>
-                If Maps asks to share your trip progress, accept. That&apos;s how {APP_NAME} knows how long
-                you have left.
-              </Note>
-            )}
-          </Section>
-          <Note>Or, in Google Maps: open a place, tap Share and choose {APP_NAME}.</Note>
-          {detour === null && trip?.state === "CLIENT_ERROR" && (
-            <Note>Maps couldn&apos;t follow your last trip. Try starting it again.</Note>
-          )}
-          {detour === null && music?.result && <Note>Last trip: {music.result}.</Note>}
-          {detour === "where" && <Button title="Back to your trip" onPress={() => setDetour(null)} secondary />}
-        </>
-      )}
-
-      {step === "maps" && trip && (
-        <>
-          <StepLabel>Step 1 of 3</StepLabel>
-          <Text style={styles.heading}>Start navigation in Maps</Text>
-          <Section>
-            <TripStatus trip={trip} />
-            <Note>
-              Come back here once Maps is giving directions. It can take a minute for the time to arrive. If
-              Maps was already navigating somewhere, end that first.
-            </Note>
-            {link ? (
-              <Button title="Open Maps" onPress={() => openMaps(link)} />
-            ) : (
-              // The link isn't kept, so it's gone if Android closed the app meanwhile.
-              <Note>Didn&apos;t start in Maps? Tap &quot;Go somewhere else&quot; and enter the place again.</Note>
-            )}
-            <Button title="Choose music now" onPress={() => setDetour("music")} secondary />
-          </Section>
-        </>
-      )}
-
-      {step === "music" && !needsSpotify && (
-        <>
-          <StepLabel>Step 2 of 3</StepLabel>
-          <Playlists key={baseUrl} onPicked={() => setDetour(null)} />
+          {messages("sheet")}
           {!musicOn && music?.lastError && <Note>Last time: {music.note}.</Note>}
-          {detour === "music" && <Button title="Back to your trip" onPress={() => setDetour(null)} secondary />}
         </>
-      )}
-
-      {step === "going" && music && (
-        <>
-          {trip && (
-            <Section>
-              <TripStatus trip={trip} />
-              {trip.state === "NEW" && link && <Button title="Open Maps" onPress={() => openMaps(link)} />}
-            </Section>
-          )}
-          <Going music={music} onMusic={setMusic} onChangeMusic={() => setDetour("music")} />
-        </>
-      )}
-
-      {notSharing && step !== "where" && (
-        <Note>
-          {APP_NAME} can&apos;t see your location, so the time left won&apos;t keep up. Allow it in
-          Android&apos;s settings, then come back here.
-        </Note>
-      )}
-      {problem && <Note>{problem}</Note>}
+      }
+    >
       {followed && (
-        <Button title="End trip" onPress={() => endTrip(trip.tripId)} busy={busy === "end"} secondary />
+        <Button title="End trip" onPress={() => endTrip(trip.tripId)} busy={busy === "end"} kind="quiet" height={52} />
       )}
-      {detour === null && (step === "maps" || step === "music") && (
-        <Button title="Go somewhere else" onPress={() => setDetour("where")} secondary />
+      {detour === "music" ? (
+        <Button title="Back to your trip" onPress={() => setDetour(null)} kind="quiet" height={52} />
+      ) : (
+        <Button title="Change place" onPress={() => setDetour("where")} kind="quiet" height={52} />
       )}
-    </ScrollView>
+    </Playlists>
   );
 }

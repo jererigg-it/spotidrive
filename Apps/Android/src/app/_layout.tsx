@@ -2,10 +2,8 @@ import { router, Stack, usePathname } from "expo-router";
 import { useIncomingShare } from "expo-sharing";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useRef } from "react";
-import { Pressable, Text } from "react-native";
-import { colors } from "@/components/ui";
-import { APP_NAME } from "@/lib/appName";
 import { SettingsProvider, useSettings } from "@/lib/settings";
+import { ThemeProvider, useTheme } from "@/theme/theme";
 
 /**
  * Opens the Share screen whenever text has been shared to the app.
@@ -26,51 +24,42 @@ function OpenShareScreen() {
       redirected.current = null;
       return;
     }
-    if (pathname === "/share" || redirected.current === text) return;
-    redirected.current = text;
-    router.push("/share");
+    if (redirected.current === text) return;
+    if (pathname === "/share") {
+      redirected.current = text;
+      return;
+    }
+    // +native-intent.ts may be opening it already, so give that a moment.
+    const timer = setTimeout(() => {
+      redirected.current = text;
+      router.push("/share");
+    }, 500);
+    return () => clearTimeout(timer);
   }, [text, pathname]);
 
   return null;
 }
 
-/** Top right of the trip screen. A plain glyph, so no icon library is needed. */
-function SettingsButton() {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel="Settings"
-      onPress={() => router.push("/settings")}
-      style={({ pressed }) => ({
-        width: 48,
-        height: 48,
-        alignItems: "center",
-        justifyContent: "center",
-        opacity: pressed ? 0.5 : 1,
-      })}
-    >
-      <Text style={{ color: colors.text, fontSize: 24 }}>⚙</Text>
-    </Pressable>
-  );
-}
-
 /** Until the phone has joined, the join screen is the only one that exists. */
 function Screens() {
   const signedIn = useSettings().name !== null;
+  const { statusBar, colors } = useTheme();
   return (
     <>
+      <StatusBar style={statusBar} />
       {signedIn && <OpenShareScreen />}
-      <Stack>
+      {/* Every screen draws its own heading. */}
+      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.background } }}>
         <Stack.Protected guard={signedIn}>
-          <Stack.Screen name="index" options={{ title: APP_NAME, headerRight: SettingsButton }} />
-          <Stack.Screen name="settings" options={{ title: "Settings" }} />
-          <Stack.Screen name="share" options={{ title: "Shared destination" }} />
-          <Stack.Screen name="add-song" options={{ title: "Add a song" }} />
-          <Stack.Screen name="drive-music" options={{ title: "Trip music" }} />
-          <Stack.Screen name="spotify-login" options={{ title: "Spotify" }} />
+          <Stack.Screen name="index" />
+          <Stack.Screen name="settings" />
+          <Stack.Screen name="share" />
+          <Stack.Screen name="add-song" />
+          <Stack.Screen name="drive-music" />
+          <Stack.Screen name="spotify-login" />
         </Stack.Protected>
         <Stack.Protected guard={!signedIn}>
-          <Stack.Screen name="join" options={{ title: APP_NAME }} />
+          <Stack.Screen name="join" />
         </Stack.Protected>
       </Stack>
     </>
@@ -79,9 +68,10 @@ function Screens() {
 
 export default function RootLayout() {
   return (
-    <SettingsProvider>
-      <StatusBar style="dark" />
-      <Screens />
-    </SettingsProvider>
+    <ThemeProvider>
+      <SettingsProvider>
+        <Screens />
+      </SettingsProvider>
+    </ThemeProvider>
   );
 }

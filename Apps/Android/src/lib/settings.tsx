@@ -98,11 +98,17 @@ export function useSettings() {
   return ctx;
 }
 
-/** Asks the server whether Spotify is connected, each time the screen is shown. */
-export function useSpotifyCheck() {
+/**
+ * Asks the server whether Spotify is connected, each time the screen is shown.
+ * Returns whether the server answered; null until it's known.
+ */
+export function useSpotifyCheck(): boolean | null {
+  const [answered, setAnswered] = useState<boolean | null>(null);
   const { baseUrl, setSpotifyConnected } = useSettings();
   usePolling(async () => {
     const res = await account.me(baseUrl);
+    setAnswered(res.ok);
     if (res.ok && res.body && typeof res.body === "object") setSpotifyConnected(res.body.spotify);
   }, null);
+  return answered;
 }

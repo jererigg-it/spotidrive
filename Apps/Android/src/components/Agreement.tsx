@@ -25,8 +25,8 @@ export function Agreement() {
   return (
     <>
       <Note>By tapping Join, you agree to the terms of use and confirm you&apos;ve read the privacy policy.</Note>
-      <Button title="Read the privacy policy" onPress={() => Linking.openURL(PRIVACY_URL)} secondary />
-      <Button title={open ? "Hide the terms of use" : "Read the terms of use"} onPress={() => setOpen(!open)} secondary />
+      <Button title="Read the privacy policy" onPress={() => Linking.openURL(PRIVACY_URL)} kind="quiet" height={52} />
+      <Button title={open ? "Hide the terms of use" : "Read the terms of use"} onPress={() => setOpen(!open)} kind="quiet" height={52} />
       {open && TERMS.map((term, i) => <Note key={i}>{`${i + 1}. ${term}`}</Note>)}
     </>
   );
