@@ -1,6 +1,28 @@
 # Spotidrive: Google Navigation Connect progress / handoff
 
-_Last updated 23 Nov 2026 (end of session 1). For the next Claude Code session._
+_Last updated 29 Dec 2026 (session 14). For the next Claude Code session._
+
+## Where things stand (29 Dec 2026)
+- **Fitting songs to a real drive works; stopping on arrival didn't.** On the first drive our last song ended 22 s before Maps registered the arrival, but Spotify then played on and was never paused. Fixed on 29 Dec and tested in simulated drives only (Session 14).
+- **What's running:** the live server is on the spare Windows 11 PC, with the latest `dev-main` code (29 Dec, including "Still playing on arrival"). The S23 and the A52s have the matching app. `main` is behind `dev-main`.
+- **The app:** one trip screen that shows one step at a time: where to, music, what happens on arrival, then the trip. Settings is a button at the top right. "Add a song" is on the driving screen.
+- **Tests:** 153 server tests, run with `npm run test:google` from `Apps/Web`. They include the app's own rule for which step to show.
+
+**Not tried for real yet**
+- The music stopping after arriving, since the fix.
+- The new song choice near the end ("Still playing on arrival", Session 14).
+- A whole drive with the new layout.
+- "Add a song" while music is playing. The search and adding a song work on the S23; the DJ planning around it is only simulated.
+- Favourites, and the "Keep the music going" ending, on a drive.
+- Following a real walk, bike ride, bus or train.
+
+**Known gaps**
+- If Maps is already navigating, it ignores a new trip. The app says so in a note, but can't detect it.
+- If Android closes the app before navigation starts, the link to Maps is lost and the place has to be entered again.
+- Songs queued from Spotify itself aren't noticed by the DJ.
+- The "can't reach the server" message mentions Tailscale, which testers won't have.
+
+**Next:** Jerry wants more polish before inviting beta testers. Session 12 has the list for testers. `NEXT_SESSION.md` is from 4 Dec and out of date.
 
 ## Read first
 - **`HANDOFF_GOOGLE.md`** (repo root) is the original brief. Its working rules still apply:
@@ -15,7 +37,7 @@ _Last updated 23 Nov 2026 (end of session 1). For the next Claude Code session._
 ## Objective
 Start a drive from the Android app and open Google Maps with a Navigation Connect trip. Record the initial ETA as an immutable baseline plus every later estimate. Expose the latest remaining time as the Spotify playlist budget.
 
-## Current blocker: app registration
+## App registration (solved: approved 23 Nov, kept for reference)
 `POST /google/api/trip` authenticates fine but Google returns:
 
 > 403 PERMISSION_DENIED: "ANDROID app com.jererigg.spotidrive is not registered for NavConnect. Visit https://console.cloud.google.com/google/maps-apis/credentials"
@@ -234,16 +256,96 @@ Backend + Metro on the PC, A52 on Tailscale over mobile data.
 - **Songs overlap by about 12 s** (`gapMs` -11.9 s and -12.6 s, two changes out of two), most likely Spotify's crossfade setting; to confirm with Jerry. It would explain the glitch: queueing 15 s before the end left about 3 s before the fade. The Web API has no crossfade field (docs checked 28 Dec), so the DJ **learns it from the last three song changes** (`overlapOf()` in `djSteps.ts`) and counts each song only up to where the next fades in. This works for any setting and asks the user nothing. The last song is paused before the fade, so its final seconds aren't heard. Before the first song change it assumes no overlap. (The native App Remote SDK does have a `CrossfadeState`, if ever needed.)
 - **Known edge:** arriving in the last few seconds of our final song may be noticed too late, so Spotify starts another. The "skip extras" ending cuts it off.
 
-- **App closed on the A52s (28 Dec, about 2:05).** Cause not confirmed: no JS error in Metro. Metro warned that one update of the song list took 7.4 s, and at the same time Spotify returned 404 to the DJ and Maps suspended the trip, which points to the phone running out of memory. To confirm: plug in the A52s and run `adb shell dumpsys activity exit-info com.jererigg.spotidrive`.
+- **App closed on the A52s (28 Dec, about 2:05).** Cause confirmed later: Android's exit records show LOW_MEMORY three times that night, with the app in the background. No JS error in Metro. Metro warned that one update of the song list took 7.4 s, and at the same time Spotify returned 404 to the DJ and Maps suspended the trip, which fits.
 - **Made lighter in response:** the song list redraws only bars that changed and draws only what is near the screen; playlist covers no longer load at full size; the Drive tab makes one trip request, not two (`remainingSeconds` is now part of the trip reply); and `lib/usePolling.ts` stops all checks while another app is in front or another tab is showing. Auto-refresh turns off when a trip ends. The app build and 73 tests pass; **not yet run on a phone.**
 - **For test drives, try** `npx expo start --dev-client --no-dev --minify`: the same app without the slow development checks, no rebuild needed.
+
+## Session 10 (28 Dec): several users on one server
+- **Jerry's decisions:** one server for everyone (not a copy each), invite codes instead of passwords, and SQLite. Aimed at 2-3 testers; Spotify's Personal tier allows five besides the owner. This replaces Session 8's shared secret: `APP_SECRET` and `EXPO_PUBLIC_APP_SECRET` are no longer used.
+- **How a phone gets in:** `npm run users -- add Sam` prints a code (works once, 48 h). The join screen swaps it at `POST /account/api/join` for a random key, kept in the phone's secure storage and sent as `Authorization: Bearer`. The database only holds hashes of codes and keys. 20 wrong codes within 15 minutes pause joining for everyone.
+- **Database:** `Apps/Web/data/spotidrive.db` (gitignored), using Node's built-in `node:sqlite`. Users own their invites, phone keys, Spotify login, trips and ending; deleting a user deletes all of it, and their drive logs. Tables are in `account/util/db.ts`.
+- **Routes** are wrapped in `withUser()`, which hands them the user. `proxy.ts` still blocks everything by default; only `/`, `/favicon.ico`, `/_next/*` and joining are open. An unknown key gets 403 with code `not_signed_in`, which sends the app to the join screen.
+- **Trips:** routes go through `ownTripId()`, so "latest" means the user's own, and someone else's id looks like it doesn't exist. The poller needed no change.
+- **DJ:** one per user, still in memory, so restarting the server stops everyone's music. Drive logs are now in `data/drives/<user id>/`.
+- **Spotify login now starts in the app.** Spotify returns to `spotidrive-login://callback`, `+native-intent.ts` opens `spotify-login.tsx`, and that posts the code to the server. This works over Tailscale, where Spotify allows no plain `http` address. Only the user who started a login can finish it. Tokens are encrypted with `TOKEN_KEY` (`.env.local`); the server won't start without it.
+- **Two fixes on the way:** the app and the DJ refreshing an expired login at the same moment could have logged the user out, and disconnecting during a refresh could have brought the login back.
+- **Installed:** `expo-secure-store` (native, so the phone needs a rebuild). `@types/node` went from 20 to 24 to match Node.
+- **Not carried over:** the old `data/spotify-tokens.json`, `data/drive-ending.json` and `data/trips/*.json` are no longer read. The tokens file is unencrypted: delete it once Spotify is connected in the app.
+- **Checked:** 99 web tests (26 new), `tsc`, eslint and `next build`; a real server with two made-up users and a pretend Spotify; the Android bundle builds. **Confirmed on the A52s (Jerry):** joining with a code and the real Spotify login.
+- **Spotify account controls (Jerry's idea):** the Spotify tab only offers to connect until that's done; the status and Disconnect are on Settings.
+- **After `expo prebuild --clean`,** put `android/local.properties` back (`sdk.dir=C:/Users/<you>/AppData/Local/Android/Sdk`), or the build stops with "SDK location not found". If the phone's Wi-Fi drops while the app loads, use `npx expo start --dev-client --localhost` over USB.
+- **Before testers:** an always-on server with HTTPS, a release build, an updated privacy policy, and a name that doesn't start with "Spot".
+
+## Session 11 (28 Dec): walking, cycling and transit
+- **Jerry's idea:** follow any way of getting around, and keep driving exactly as it was. Driving still uses Navigation Connect, which reports nothing for the other modes. Those use the phone's location plus Google's Routes API (already enabled on the project, same sign-in, no new IAM). A taxi is a "Drive" trip.
+- **Flow:** the phone sends its location to `POST /google/api/trip/{id}/location` every 20 s; the server asks Routes for the time left at most every 55 s (15 s in the last three minutes). `DELETE /google/api/trip/{id}` ends a trip. The DJ is unchanged apart from where it reads the time.
+- **Transit (`routePlan.ts`):** the arrival comes from the timetable, because Google's total leaves out the wait for the first ride. Each check asks about the same journey again from where it started, to see whether they're on one of its rides. If they are, it keeps to that plan and allows for running late; if not, it plans again from where they are.
+- **Google's terms:** route times can't be stored, so they stay in memory and out of the database and the drive logs (`dontStore`). Location needs clear notice and consent. Walking and cycling must show a beta warning (`ModePicker.tsx`).
+- **Phone (`tripLocation.ts`):** needs only "While using the app", because sharing starts with the app open and shows a notification. The task is registered in the new `index.js` (now `main` in `package.json`), since Android can wake the app without opening a screen.
+- **Changed for everyone:** sharing a place now asks "How are you going?" first, which is one more tap for driving.
+- **Installed (Jerry approved):** `expo-location` and `expo-task-manager`. Native, so the phone needs a rebuild.
+- **New files:** server `routePlan.ts`, `liveTrip.ts`, `routes.ts`, `routeTrips.ts`, `fix.ts` and the `location` route; app `index.js`, `tripLocation.ts`, `startTrip.ts`, `ModePicker.tsx`; tests `routeTrip.test.mjs`, `routeTripServer.test.mjs`.
+- **Known limits:** big places have several entrances, and Google may switch between them, so arriving can take up to a minute to register. A late bus is only noticed once it can no longer make up the time.
+- **Cost:** Routes is free for 10,000 checks a month, roughly 160 hours of trips; transit uses up to two checks at a time.
+- **Checked:** 123 web tests (24 new, including whole pretend journeys with late, missed and underground buses), `tsc`, eslint, `next build`; a real server with real Google routes in all three modes; the Android app builds. **Not yet run on a phone:** the permission prompts, and location with Maps in front or the screen off.
+- **`expo prebuild` removes `android/local.properties` even without `--clean`.** See Session 10 for putting it back.
+- **Privacy policy:** renewed and published in Session 12.
+
+## Session 12 (28 Dec): getting ready for beta testers
+- **Visible name is "Placeholder" (Jerry):** Spotify's rules don't allow names starting with "Spot". It's set once, as `name` in `app.json`; screens read it from `src/lib/appName.ts`. After changing it, also change `page.tsx`, `layout.tsx` and the policy, then rebuild. Internal names stay as they were on purpose: the package ID (Google's approval), `spotidrive-login://` (Spotify dashboard), the database and the keystore.
+- **Privacy policy renewed and published** at the same gist address Google has on file. `docs/privacy-policy.md` is the source; publish with `gh gist edit 7b5df9500b9622496a18a6270af87ac7 --filename privacy.md docs/privacy-policy.md`. It says data is on the developer's own computer and reached through Tailscale, so **update it before moving to a hosting company**. It promises deletion within 5 days of a request (`npm run users -- remove Name --yes`), deletion when the test ends, and telling testers if something goes wrong.
+- **Terms of use** are in the app (`Agreement.tsx`, new). Spotify requires them, and the policy, to be shown before joining (Developer Terms V.11 and V.12). Jerry should read them before testers do.
+- **Hosting (Jerry):** own machine, made public with Tailscale Funnel. Not switched on yet. The server uses about 150 MB of memory. Without a key, a stranger can only reach the home page and the join form.
+- **Other hosts looked at (28 Dec):** Vercel's free plan stops a function after 300 s, so the DJ and trip polling would need rebuilding on Vercel Workflows, and SQLite moving to Postgres; Supabase's free projects pause after a week without use. Render's free plan sleeps and has no disk. Fly.io includes US$5 of usage a month once a card is added, which should cover this server as it is. A Google Cloud e2-micro is about US$3.65 a month for its address. A Chromebook's Linux stops at sign-out and doesn't start by itself.
+- **Testers' app:** `gradlew app:assembleRelease` makes a standalone APK (no Metro needed), signed with the same key as the debug app, which is the one registered with Google. It only accepts HTTPS servers. Set `EXPO_PUBLIC_API_URL` to the public address before building it.
+- **To look at:** the Spotify login asks for the `streaming` permission, which nothing uses. Spotify says to request only what's needed.
+
+## Session 13 (28 Dec): online, and moving to a spare PC
+- **Online:** the server is public through Funnel from Jerry's laptop. Checked from the internet side: valid certificate, and everything but the home page and joining is refused without a key.
+- **Moving to a spare Windows 11 PC (Jerry):** the laptop can't stay on. `Apps/Web/scripts/windows-server/` (new) sets one up: copies the server, builds it, signs in to Google, starts it with Windows and turns on Funnel. It's put on a USB stick next to a `server` folder holding `Apps/Web` plus `.env.local`, `secret/details.ts` and a database copy (made with `VACUUM INTO`). Copying, building and restarting after a crash are tested; the Google, Tailscale and start-with-Windows steps are not, until it runs on that PC. The new PC gets its own address, so the app has to be rebuilt with it.
+- **Backup plan:** the Acer CP311-3H Chromebook (board juniper) can run Debian through velvet OS, which lists it as tested. It means wiping it.
+- **Shared routes fixed:** a shared Google Maps route (`/maps/dir/...`) was read as its start, not its end. Tests use the link format Maps really sends. The laptop's live server doesn't have this fix until it's rebuilt; the USB copy does.
+- **Location switched off** now gives a readable message in the app.
+- **Tested on the S23 with a pretend walk:** joining, permission prompts, a drive from a shared route, and a walk with Maps in front, the screen off and the phone locked. It kept sharing, registered arriving and stopped sharing. Cycling and transit trips also started, opened Maps, registered arriving and stopped sharing. The transit test jumped straight to the destination, so following a real bus or train is untested. **Not yet tested on a phone:** the DJ during these trips.
+- **Fixed from those tests (app):** the first tap after typing a destination only closed the keyboard, so choosing Transit could be ignored and the trip made in the old mode. The keyboard could also cover the button that opens Maps; creating a trip now closes it.
+- **Maps opens the place the server chose (server):** the link now carries the place Google matched to a typed name. Maps' public transport ignores it, so a vague name ("University of Calgary") still makes Maps ask which one. This change was made after the USB copy, so the new PC needs it separately.
+
+- **Easier for testers (Jerry approved):** the Drive tab is now the **Trip** tab, in the order you'd do it: create the trip, choose music, open Maps, follow it. `DriveMusic.tsx` became `MusicStep.tsx`, with a button to the playlists; the after-the-last-song choices are behind a button. The Share screen has a Choose music button too. Wording says "trip" rather than "drive". Playlists now load by themselves, come first on the Spotify tab, and open the music screen with one tap. Checked on the A52s up to that screen; starting music from it hasn't been tried since the change.
+- **Partly undone (28 Dec, Jerry):** playlists wait for a "Load playlists" button again, and Now playing is back above them. One tap on a playlist still opens the music screen.
+- **Maps goes before music again (28 Dec, Jerry):** with music as step 2, a drive had no time left to budget with, because only Maps knows it and only once it's navigating. The music screen couldn't show "X min to fill", "In order" highlighted every song, and the DJ queued without a limit until Maps reported. The song maths itself was fine. Order is now trip, Maps, music, follow. Not yet tried on a real trip.
+- **The first song is queued straight away (28 Dec, Jerry):** the DJ only queued in the last 40 s of a song, so skipping the first one early landed on a Spotify song and bypassed the budget. It now queues our first song as soon as there's a trip time and something playing. After that it's back to the last 40 s, so later early skips can still land on a Spotify song. The catch: a queued song can't be taken back if the trip gets shorter.
+- **Playlist name box is back (28 Dec, Jerry):** "Name contains (optional)" sits above "Load playlists". Empty loads them all; otherwise only the matches. It replaces the "Find a playlist" box.
+- **Very short drives (28 Dec):** the Maps link didn't say "driving", and Maps navigated a nearby place on foot. Navigation Connect only supports driving, and one such trip came back `CLIENT_ERROR`. The link now has `travelmode=driving`.
+- **Opening Maps twice (28 Dec):** `expo-intent-launcher` could miss Maps' reply and then refuse every later launch until the app restarted, so trips were created but Maps never opened. Replaced with our own small module, `Apps/Android/modules/open-maps`, which doesn't wait for a reply and always opens Google Maps.
+- **Sharing from Maps (28 Dec):** the place page and the directions page (before Start) both work. "Share trip progress" can't, because its text never says where you're going, so the server now answers "share the place instead". That check only knows the English text.
+- **One trip at a time in Maps (28 Dec):** if Maps is already navigating, it comes to the front but ignores a new trip and keeps the old route. End the old navigation first. The app doesn't warn about this yet.
+- **Checked on both phones (28 Dec):** Maps opened four times in a row, and the trip-progress message appeared. On the S23, a very short drive now starts in driving mode and its time reaches the server. Starting music and the early first song then worked on the first real drive (Session 14).
+
+## Session 14 (28–29 Dec): first real drive, and a clearer app
+- **First real drive (28 Dec):** four songs queued, no errors, and our last song ended 22 s before Maps registered the arrival. Maps had expected the arrival about a minute early until the end, so one drive isn't a reason to change the timing.
+- **The music didn't stop on that drive (Jerry, 29 Dec):** with the `arrive` ending, Spotify went on to the playlist from its start. The log has no "paused" line: at the first check after arriving, Spotify reported that nothing was playing, and `step` in `djSteps.ts` then finishes for good. A simulated drive with a long enough false "not playing" does the same. Why Spotify reported that isn't known, as those checks weren't logged.
+  - **Fix:** after arriving in silence, the DJ keeps checking for two minutes (`MAKE_SURE_MS`). If music plays, it lets that song finish, then pauses. The catch: something the user starts themselves in that time also stops after one song. A new trip in that time ends the old session.
+  - **New log lines:** "not playing" (nothing, or paused) and "playing again", to show what Spotify reports on the next drive.
+  - **Checked:** in 2,000 random simulated drives, 70% with a false silence around arriving, the old rules left the music playing in 1,070 and the new ones in none.
+  - **Still so:** if one of Spotify's own songs is on when you arrive, it plays to its end before the pause. Jerry chose this over cutting it off.
+- **Still playing on arrival (29 Dec, Jerry):** the aim is now that one of our songs is always on when you arrive, and it may end late.
+  - Chosen songs and favourites play if they start at least 5 s before arriving, however late they end. They used to be skipped if they'd end over a minute late. "In order" now follows the playlist all the way. Chosen songs still make way when the last favourite couldn't start in time.
+  - Shuffled songs are picked to end about 30 s after arriving (was 10 s).
+  - If the song on now has 15 s left and we're still not there, another is queued, even if Maps says 0 min (`LAST_CALL_MS`). Later than that was too late, and sooner often left an unplayed song in Spotify's queue. Queueing at 15 s may bring back the glitch heard on 28 Dec: listen for it.
+  - **Favourites in every mode (checked in simulation):** always last and in the order starred. With accurate times one is on at arrival in 99-100% of drives; with wrong times 78% (shuffle), 83% (picked) and 96% (in order). "In order" may skip one song just before them, if it's too long to fit.
+  - The app's preview (`planPreview.ts`) follows the same rule, and has its own tests now. The app has to be rebuilt for it.
+  - **Checked:** 1,500 simulated drives for each way of choosing songs. One of Spotify's own was on at arrival in 34-48% before and none now. The music stops about 1.5-2 min after arriving on average, 5 min at most.
+- **One step at a time (28 Dec, Jerry approved from a mockup):** the app is now one trip screen that shows only the current step: where to, music, what happens on arrival, then the trip. Design: `docs/superpowers/specs/2026-12-28-step-by-step-trip-design.md`. `lib/tripStep.ts` works out the step from the server's answers. The Spotify tab, `MusicStep.tsx` and the bottom tabs are gone: Settings opens from a button at the top right.
+- **"Add a song" (29 Dec, Jerry):** search and queue moved to its own screen, `app/add-song.tsx`, opened while the music is running. The DJ used to queue its own song on top of an added one, which made the music run minutes late and left songs in the queue. `/spotify/api/queue` now tells it (`songAdded` in `dj.ts`), and it queues nothing until the added song is playing. Songs added in Spotify itself still aren't seen.
+- **Checked (29 Dec):** the new screens on an emulator with a pretend server, including losing the server, restarting mid-trip, sharing a place and a walk. Then on the S23 with real Spotify: starting the music, searching and adding a song, with playback paused.
+- **Two endings (28 Dec, Jerry):** `arrive` ("Finish the song, then stop", the default) and `continue` ("Keep the music going"), asked just before the music starts. `pause` and `arrive-quick` are deleted; a saved one becomes `arrive`.
 
 ## Decisions (confirmed by Jerry, 23 Nov)
 - **The repo is public (28 Dec):** Jerry wants it for his portfolio. Never put real addresses, destinations or trip details in notes, tests or commits. Two addresses were scrubbed from the `dev-main` history before merging, so its commit ids from 26 Nov onwards changed.
 - **Who writes the code (28 Dec):** Claude, across the whole app. Jerry directs: he approves major decisions, gets the code explained, and has the first try at fixing anything that breaks. Replaces the hints-only rule for the Spotify code.
 - Android package: **`com.jererigg.spotidrive`**
 - Expo app: new, scaffolded in `Apps/Android`
-- ETA storage: append-only JSON, one file per trip in `Apps/Web/data/trips/` (gitignored)
+- ETA storage: the `trips` table in `Apps/Web/data/spotidrive.db` since 28 Dec (before that, one JSON file per trip)
 - Token Creator on the service account: granted
 - Spotify secret: untracked, moved to `.env.local`
 - Verification form: Jerry fills it, Claude reviews before submit
@@ -273,7 +375,9 @@ Backend + Metro on the PC, A52 on Tailscale over mobile data.
   - POST was 401 before the ADC login and is now 403 (not registered).
 - **Expo app:** scaffolded with `create-expo-app` (SDK 58, `blank-typescript`) into `Apps/Android`, keeping Jerry's `test.txt`. **Not customised and `npm install` not run yet.**
 
-## Next steps (in order)
+## Next steps from session 1 (all done, kept for reference)
+_The current ones are in "Where things stand" at the top._
+
 1. Help Jerry with the registration form (see blocker above). Work out the SHA-1 first if needed.
 2. Expo app (can be done while waiting for approval):
    - set `expo.android.package = "com.jererigg.spotidrive"` in `app.json`

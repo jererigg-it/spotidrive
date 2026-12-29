@@ -1,11 +1,9 @@
-import { promises as fs } from "node:fs";
-import path from "node:path";
+import { db } from "@/app/account/util/db";
+import { lock, unlock } from "@/app/account/util/vault";
 
 /**
- * The Spotify tokens, kept in one file on the backend instead of browser
- * cookies, so every caller (PC browser or phone) uses the same login.
- * Single user: whoever can reach the backend uses these tokens.
- * The file is in Apps/Web/data/, which is gitignored.
+ * The Spotify tokens, one login per user. They stay on the backend, encrypted
+ * in the database, and are never sent to the phone.
  */
 export interface SpotifyTokens {
   access: string;
@@ -13,40 +11,21 @@ export interface SpotifyTokens {
   expiresAt: number; // when the access token expires, in ms since 1970 (Date.now() style)
 }
 
-const FILE = path.join(process.cwd(), "data", "spotify-tokens.json");
-
-/** The saved tokens, or null when there are none (never logged in, logged out, or a broken file). */
-export async function readTokens(): Promise<SpotifyTokens | null> {
-  try {
-    const text = await fs.readFile(FILE, "utf8");
-    const t = JSON.parse(text);
-    // Check the shape: JSON.parse returns `any`, so TypeScript can't.
-    if (
-      typeof t?.access === "string" &&
-      typeof t?.refresh === "string" &&
-      typeof t?.expiresAt === "number"
-    ) {
-      return t;
-    }
-    return null;
-  } catch {
-    // No file yet, or it isn't valid JSON: treat both as "not logged in".
-    // Logging in again writes a fresh file over a broken one.
-    return null;
-  }
+/** The user's tokens, or null when there are none (never connected, disconnected, or unreadable). */
+export async function readTokens(userId: string): Promise<SpotifyTokens | null> {
+  const row = db().prepare("SELECT tokens FROM spotify_logins WHERE user_id = ?").get(userId);
+  const text = row ? unlock(row.tokens as string, userId) : null;
+  return text === null ? null : (JSON.parse(text) as SpotifyTokens);
 }
 
-/** Save (or replace) the tokens. */
-export async function saveTokens(tokens: SpotifyTokens): Promise<void> {
-  await fs.mkdir(path.dirname(FILE), { recursive: true });
-  // Write to a temporary file, then rename it over the real one. A rename is
-  // all-or-nothing, so a crash mid-write can't leave a half-written file.
-  const tmp = FILE + ".tmp";
-  await fs.writeFile(tmp, JSON.stringify(tokens, null, 2), "utf8");
-  await fs.rename(tmp, FILE);
+/** Save (or replace) the user's tokens. */
+export async function saveTokens(userId: string, tokens: SpotifyTokens): Promise<void> {
+  db()
+    .prepare("INSERT OR REPLACE INTO spotify_logins (user_id, tokens) VALUES (?, ?)")
+    .run(userId, lock(JSON.stringify(tokens), userId));
 }
 
-/** Delete the tokens (logout). Not an error if there are none. */
-export async function clearTokens(): Promise<void> {
-  await fs.rm(FILE, { force: true });
+/** Delete the user's tokens (disconnect). Not an error if there are none. */
+export async function clearTokens(userId: string): Promise<void> {
+  db().prepare("DELETE FROM spotify_logins WHERE user_id = ?").run(userId);
 }

@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test:google": "node --test \"test/**/*.test.mjs\""
+    "test:google": "node --test \"test/**/*.test.mjs\"",
+    "users": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/users.mjs"
   },
   "dependencies": {
     "@google-cloud/navconnect": "^0.5.0",
@@ -17,7 +18,7 @@
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",
-    "@types/node": "^20",
+    "@types/node": "^24.19.5",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "babel-plugin-react-compiler": "1.0.0",

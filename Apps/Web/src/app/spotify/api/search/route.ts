@@ -1,9 +1,10 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
+import { withUser } from "@/app/account/util/withUser";
 import { RefreshToken } from "@/app/spotify/util/refresher";
 import { problem, fromSpotify } from "@/app/spotify/util/respond";
 import { toTrackSummary, type SpotifyTrack } from "@/app/spotify/util/types";
 
-export async function GET(request: NextRequest) {
+export const GET = withUser(async (user, request) => {
   const Artist = request.nextUrl.searchParams.get("artist");
   const Track = request.nextUrl.searchParams.get("track");
 
@@ -11,7 +12,7 @@ export async function GET(request: NextRequest) {
     return problem("bad_input");
   }
 
-  const token = await RefreshToken();
+  const token = await RefreshToken(user.id);
   if (token === undefined) {
     return problem("not_logged_in");
   }
@@ -40,4 +41,4 @@ export async function GET(request: NextRequest) {
   const payload = reply.tracks.items.map(toTrackSummary);
 
   return NextResponse.json(payload, { status: 200 });
-}
+});

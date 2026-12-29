@@ -1,27 +1,28 @@
-// "Use for this drive": choose how a playlist is used. Shuffle it, play it in
+// Opened by tapping a playlist: choose how it's used. Shuffle it, play it in
 // order from a song you tap, or pick songs. Favourites (★) are kept for the end.
-// This screen only previews what fits; the DJ on the PC makes the real choices.
+// This screen only previews what fits; the DJ on the server makes the real choices.
+// "Next" asks what should happen on arrival, then starts the music.
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
-import { FlatList, Pressable, Text, View } from "react-native";
+import { FlatList, Linking, Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Button, Note, colors, styles } from "@/components/ui";
+import { ArrivalChoice } from "@/components/ArrivalChoice";
+import { Button, Note, StepLabel, colors, styles } from "@/components/ui";
 import {
   drive,
   errorText,
   formatSeconds,
   spotify,
   type ApiResult,
+  type DriveEnding,
   type DriveMode,
-  type SearchHit,
+  type Track,
 } from "@/lib/api";
+import { minutes } from "@/lib/minutes";
 import { planPreview } from "@/lib/planPreview";
 import { useSettings } from "@/lib/settings";
-import { usePolling } from "@/lib/usePolling";
+import { useRoom, type Room } from "@/lib/useRoom";
 
-const ROOM_REFRESH_MS = 30_000; // each check asks Spotify what's playing
-// The time is shown in minutes, so smaller changes aren't worth redrawing for.
-const ROOM_STEP_MS = 30_000;
 const GOLD = "#D97706";
 
 const MODES: { id: DriveMode; title: string; help: string }[] = [
@@ -29,7 +30,7 @@ const MODES: { id: DriveMode; title: string; help: string }[] = [
   {
     id: "order",
     title: "In order",
-    help: "Tap the song to start from. Highlighted songs fit your drive.",
+    help: "Tap the song to start from. Highlighted songs fit your trip.",
   },
   { id: "pick", title: "Pick songs", help: "Tap songs in the order you want to hear them." },
 ];
@@ -39,12 +40,15 @@ export default function DriveMusicScreen() {
   const { id, name } = useLocalSearchParams<{ id: string; name: string }>();
   const insets = useSafeAreaInsets();
 
-  const [tracks, setTracks] = useState<ApiResult<SearchHit[]> | null>(null);
+  const [tracks, setTracks] = useState<ApiResult<Track[]> | null>(null);
   const [mode, setMode] = useState<DriveMode>("shuffle");
   const [start, setStart] = useState<string | null>(null);
   const [picks, setPicks] = useState<string[]>([]);
   const [favourites, setFavourites] = useState<string[]>([]);
   const [showSongs, setShowSongs] = useState(false); // shuffle hides the list until asked
+  const [asking, setAsking] = useState(false);
+  const [saved, setSaved] = useState<DriveEnding | null>(null); // last time's choice
+  const [ending, setEnding] = useState<DriveEnding | null>(null); // picked now
   const [starting, setStarting] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const roomMs = useRoom(baseUrl);
@@ -58,6 +62,12 @@ export default function DriveMusicScreen() {
       cancelled = true;
     };
   }, [baseUrl, id]);
+
+  useEffect(() => {
+    void drive.musicStatus(baseUrl).then((res) => {
+      if (res.ok && res.body && typeof res.body === "object") setSaved(res.body.ending);
+    });
+  }, [baseUrl]);
 
   // A playlist can hold the same song twice; one bar is enough.
   const songs = useMemo(() => {
@@ -91,6 +101,14 @@ export default function DriveMusicScreen() {
   async function begin() {
     setStarting(true);
     setProblem(null);
+    if (ending && ending !== saved) {
+      const changed = await drive.setEnding(baseUrl, ending);
+      if (!changed.ok) {
+        setStarting(false);
+        return setProblem(`Couldn't save your choice: ${errorText(changed)}`);
+      }
+      setSaved(ending);
+    }
     const res = await drive.startMusic(baseUrl, {
       playlistId: id,
       name,
@@ -100,8 +118,9 @@ export default function DriveMusicScreen() {
       favourites,
     });
     setStarting(false);
-    if (res.ok) router.navigate("/");
-    else setProblem(errorText(res));
+    if (!res.ok) return setProblem(`Couldn't start: ${errorText(res)}`);
+    setAsking(false);
+    router.dismissTo("/");
   }
 
   const ready =
@@ -113,7 +132,7 @@ export default function DriveMusicScreen() {
 
   // Kept the same between redraws, so only bars that changed are drawn again.
   const renderSong = useCallback(
-    ({ item }: { item: SearchHit }) => (
+    ({ item }: { item: Track }) => (
       <SongBar
         uri={item.uri}
         name={item.name}
@@ -134,7 +153,7 @@ export default function DriveMusicScreen() {
 
   return (
     <View style={styles.screen}>
-      <Stack.Screen options={{ title: name || "Drive music" }} />
+      <Stack.Screen options={{ title: name || "Trip music" }} />
       <FlatList
         data={listed}
         keyExtractor={songKey}
@@ -145,6 +164,13 @@ export default function DriveMusicScreen() {
         contentContainerStyle={{ padding: 16, gap: 8 }}
         ListHeaderComponent={
           <View style={{ gap: 12, paddingBottom: 4 }}>
+            <StepLabel>Step 2 of 3</StepLabel>
+            <Pressable
+              accessibilityRole="link"
+              onPress={() => Linking.openURL(`https://open.spotify.com/playlist/${id}`)}
+            >
+              <Text style={{ color: colors.accent, fontWeight: "600" }}>Open in Spotify ↗</Text>
+            </Pressable>
             <View accessibilityRole="radiogroup" style={{ flexDirection: "row", gap: 8 }}>
               {MODES.map((m) => (
                 <Pressable
@@ -179,12 +205,12 @@ export default function DriveMusicScreen() {
 
             <View style={[styles.card, { gap: 4 }]}>
               <Text style={{ color: colors.text, fontWeight: "600" }}>
-                <Text style={{ color: GOLD }}>★</Text> Favourites end your drive
+                <Text style={{ color: GOLD }}>★</Text> Favourites end your trip
               </Text>
               <Note>
                 Star the songs you want to arrive to. They&apos;re kept for the end, however long
-                the drive turns out to be, and shuffled songs fill the time before them. If the
-                drive gets too short for them all, as many as possible still play.
+                the trip turns out to be, and shuffled songs fill the time before them. If the
+                trip gets too short for them all, as many as possible still play.
               </Note>
             </View>
 
@@ -219,63 +245,36 @@ export default function DriveMusicScreen() {
           borderTopColor: colors.border,
         }}
       >
-        {problem && <Text style={{ color: colors.bad }}>Couldn&apos;t start: {problem}</Text>}
-        <Button title="Start drive music" onPress={begin} busy={starting} disabled={!ready} />
+        <Button title="Next" onPress={() => setAsking(true)} disabled={!ready} />
       </View>
+
+      <ArrivalChoice
+        visible={asking}
+        step="Step 3 of 3"
+        value={ending ?? saved}
+        onPick={setEnding}
+        onClose={() => setAsking(false)}
+        disabled={starting}
+        problem={problem}
+      >
+        <Button title="Start the music" onPress={begin} busy={starting} />
+      </ArrivalChoice>
     </View>
   );
 }
 
-type RoomNow = {
-  value: number | null;
-  overlapMs: number;
-  trip: boolean;
-  error: string | null;
-  loaded: boolean;
-};
-
-/** How much music still fits, asked every 30 s while this screen is showing. */
-function useRoom(baseUrl: string): RoomNow {
-  const [room, setRoom] = useState<RoomNow>({
-    value: null,
-    overlapMs: 0,
-    trip: false,
-    error: null,
-    loaded: false,
-  });
-
-  usePolling(async () => {
-    const res = await drive.room(baseUrl);
-    setRoom((before) => {
-      if (!res.ok || !res.body || typeof res.body !== "object") {
-        return { ...before, error: errorText(res) };
-      }
-      const { trip, roomMs, overlapMs } = res.body;
-      const value = roomMs === null ? null : Math.round(roomMs / ROOM_STEP_MS) * ROOM_STEP_MS;
-      const same =
-        before.loaded &&
-        before.error === null &&
-        before.value === value &&
-        before.trip === trip &&
-        before.overlapMs === overlapMs;
-      return same ? before : { value, overlapMs, trip, error: null, loaded: true };
-    });
-  }, ROOM_REFRESH_MS);
-  return room;
-}
-
 /** The bar at the top: your songs, then shuffle, then favourites. */
-function Budget({ room, preview }: { room: RoomNow; preview: ReturnType<typeof planPreview> }) {
+function Budget({ room, preview }: { room: Room; preview: ReturnType<typeof planPreview> }) {
   if (room.value === null) {
     return (
       <Note>
         {room.error
-          ? `Can't check your drive: ${room.error}`
+          ? `Can't check your trip: ${room.error}`
           : !room.loaded
-            ? "Checking your drive…"
+            ? "Checking your trip…"
             : room.trip
               ? "Start navigation in Maps to see how much music fits."
-              : "Create a trip on the Drive tab first, to see how much music fits."}
+              : "Start a trip first, to see how much music fits."}
       </Note>
     );
   }
@@ -385,14 +384,9 @@ const SongBar = memo(function SongBar(p: SongBarProps) {
   );
 });
 
-const NO_SONGS: SearchHit[] = [];
-const songKey = (song: SearchHit) => song.uri;
+const NO_SONGS: Track[] = [];
+const songKey = (song: Track) => song.uri;
 
 function toggled(list: string[], uri: string): string[] {
   return list.includes(uri) ? list.filter((u) => u !== uri) : [...list, uri];
-}
-
-function minutes(ms: number): string {
-  const total = Math.round(ms / 60_000);
-  return total < 1 ? "under a minute" : `${total} min`;
 }

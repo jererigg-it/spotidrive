@@ -1,8 +1,8 @@
 // Pure scheduling rules for the background trip poller (no imports, so it can
 // be unit-tested with `node --test`). The poller itself lives in poller.ts.
 
-/** States after which Google will never report anything new. */
-export const TERMINAL_STATES = new Set(["ARRIVED", "FAILED", "CLIENT_ERROR"]);
+/** States after which nothing new will come. ENDED is ours: stopped in the app. */
+export const TERMINAL_STATES = new Set(["ARRIVED", "FAILED", "CLIENT_ERROR", "ENDED"]);
 
 /** Google trip tokens last 12 h; after that the trip can't be continued. */
 export const TRIP_LIFETIME_MS = 12 * 60 * 60 * 1000;

@@ -68,6 +68,8 @@ function plannedDrives(readings, arrival, choose, size = 60, runs = 300) {
   const share = (test) => logs.filter(test).length / runs;
   return { p10: at(0.1), median: at(0.5), p90: at(0.9), min: at(0), max: at(1), early: late.filter((x) => x < 0).length / runs, share };
 }
+// The picker may leave up to 5 s (START_BY_MS); the DJ's last check covers those.
+const neverEarly = (r) => r.min >= -5;
 const brief = (r) => JSON.stringify({ ...r, share: undefined });
 
 test("late is preferred to early by the same amount", () => {
@@ -90,6 +92,39 @@ test("finds a two-song ending", () => {
   // 380 s to fill: b + c (400) is the closest.
   const pool = [song("a", 300), song("b", 190), song("c", 210)];
   assert.ok(["b", "c"].includes(pickNext(sec(380), pool)?.uri));
+});
+
+// Jerry, 29 Dec: a song should still be playing on arrival, and songs that were
+// chosen may end as late as they like.
+const plan = (first, last = []) => ({ first, last });
+
+test("a chosen song plays if it starts before arriving, however late it ends", () => {
+  const [a, b, filler] = [song("a", 290), song("b", 300), song("filler", 150)];
+  const pool = [filler, a, b];
+  for (const gap of [10, 60, 145, 290]) {
+    assert.equal(pickNext(sec(gap), pool, [], undefined, plan([a, b]))?.uri, "a", `${gap} s`);
+  }
+  assert.equal(pickNext(sec(10), pool, ["a"], undefined, plan([a, b]))?.uri, "b");
+  assert.equal(pickNext(sec(2), pool, [], undefined, plan([a, b])), null, "no time to start it");
+});
+
+test("favourites play in order, and the last one may end late", () => {
+  const [a, b] = [song("a", 200), song("b", 290)];
+  const pool = [song("filler", 150), a, b];
+  assert.equal(pickNext(sec(250), pool, [], undefined, plan([], [a, b]))?.uri, "a");
+  assert.equal(pickNext(sec(50), pool, ["a"], undefined, plan([], [a, b]))?.uri, "b");
+});
+
+test("a chosen song gives way when the favourite couldn't start in time", () => {
+  const [chosen, favourite] = [song("chosen", 200), song("favourite", 240)];
+  const pool = [chosen, favourite];
+  assert.equal(pickNext(sec(250), pool, [], undefined, plan([chosen], [favourite]))?.uri, "chosen");
+  assert.equal(pickNext(sec(150), pool, [], undefined, plan([chosen], [favourite]))?.uri, "favourite");
+});
+
+test("while there's driving left there's always a song, even if none fits well", () => {
+  const pool = [song("a", 280), song("b", 300)];
+  for (let gap = 6; gap <= 600; gap += 7) assert.ok(pickNext(sec(gap), pool), `${gap} s: nothing`);
 });
 
 test("doesn't repeat a song until the playlist runs out", () => {
@@ -169,7 +204,8 @@ test("favourites come last, whatever the traffic does", (t) => {
     t.diagnostic(`${name}: ${brief(r)} ends on both favourites: ${both}, on at least one: ${one}`);
     // When the drive gets shorter there isn't always time for both.
     assert.ok(name === "shorter" ? one >= 0.95 : both >= 0.99, `${name}: ${both}, ${one}`);
-    assert.ok(r.early <= 0.05 && r.p90 <= 60, `${name}: ${brief(r)}`);
+    // The last favourite may end late, so up to one song when the drive gets shorter.
+    assert.ok(neverEarly(r) && (name === "shorter" ? r.max <= 300 : r.p90 <= 60), `${name}: ${brief(r)}`);
   }
 });
 
@@ -185,15 +221,16 @@ test("too many favourites: fits what it can and plays nothing else instead", (t)
   const r = plannedDrives([[0, 900]], 900, (pool) => ({ last: pool.slice(0, 10) }));
   const favs = r.share((log) => log.filter((u) => Number(u.slice(1)) < 10).length >= 2);
   t.diagnostic(`${brief(r)} at least two favourites: ${favs}`);
-  assert.ok(favs >= 0.95 && r.p90 <= 60 && r.early <= 0.05);
+  const inOrder = r.share((log) => log.every((u, i) => u === `s${i}`));
+  assert.ok(favs >= 0.95 && inOrder === 1 && neverEarly(r) && r.max <= 300, brief(r));
 });
 
-test("in order: follows the playlist from the chosen song, then finishes on time", (t) => {
+test("in order: follows the playlist from the chosen song all the way", (t) => {
   const r = plannedDrives(STEADY, 1800, (pool) => ({ first: pool.slice(20) }));
-  const inOrder = r.share((log) => log.slice(0, 4).join() === "s20,s21,s22,s23");
-  t.diagnostic(`${brief(r)} first four in order: ${inOrder}`);
+  const inOrder = r.share((log) => log.every((u, i) => u === `s${20 + i}`));
+  t.diagnostic(`${brief(r)} all in order: ${inOrder}`);
   assert.equal(inOrder, 1);
-  assert.ok(r.early === 0 && r.p90 <= 60, brief(r));
+  assert.ok(neverEarly(r) && r.max <= 300, brief(r)); // at most the last song late
 });
 
 test("picked songs play in the order picked, before the favourites", () => {

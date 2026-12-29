@@ -63,7 +63,7 @@ This is the strongest true story so far. On the evening of 19 December, Jerry dr
 
 Check Spotify's and Google's brand guidelines before using their logos, colours or screenshots in a post. That hasn't been done.
 
-**Hosting.** The server runs on Jerry's own PC, over a private network, with one Spotify account. Other people using the app would need proper hosting, separate logins and better security.
+**Hosting.** The server runs on Jerry's own PC, over a private network. Separate users are built but not yet tested on phones. Other people using the app would still need proper hosting.
 
 ## Before posting a photo or video
 

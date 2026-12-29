@@ -13,6 +13,13 @@ function getClient(): NavConnectServiceClient {
   return client;
 }
 
+/** An access token from the same sign-in, for Google's other APIs. */
+export async function googleToken(): Promise<string> {
+  const token = await getClient().auth.getAccessToken();
+  if (!token) throw new Error("Not signed in to Google");
+  return token;
+}
+
 export class ConfigError extends Error {}
 
 function env(name: string): string {

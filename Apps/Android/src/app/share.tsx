@@ -1,64 +1,60 @@
-// "Share to SpotiDrive": opened when a place is shared from Google Maps or Waze.
-// Sends the shared text to the backend (which works out the destination and
-// creates a Navigation Connect trip), then reopens Maps already navigating
-// with the trip token.
+// Opened when a place is shared from Google Maps or Waze.
+// Asks how they're going, sends the shared text to the backend (which works out
+// the destination and creates the trip), then reopens Maps with directions.
 import { clearSharedPayloads, useIncomingShare } from "expo-sharing";
 import { router, Stack } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { ActivityIndicator, ScrollView, Text, View } from "react-native";
 import { Button, Note, Row, Section, colors, styles } from "@/components/ui";
-import { errorText, google, type CreateTripResponse } from "@/lib/api";
+import { ModePicker } from "@/components/ModePicker";
+import type { CreateTripResponse, TravelMode } from "@/lib/api";
+import { APP_NAME } from "@/lib/appName";
 import { launchNavigation } from "@/lib/maps";
 import { useSettings } from "@/lib/settings";
+import { startTrip } from "@/lib/startTrip";
 
 type Phase = "waiting" | "creating" | "launching" | "done" | "error";
 
 export default function ShareScreen() {
   const { baseUrl } = useSettings();
   const { sharedPayloads } = useIncomingShare();
-  const text = sharedPayloads.find((p) => p.value?.trim())?.value.trim() ?? null;
+  const incoming = sharedPayloads.find((p) => p.value?.trim())?.value.trim() ?? null;
+  // The payload is cleared once its trip exists, so keep showing what it was.
+  const [started, setStarted] = useState<string | null>(null);
+  const text = incoming ?? started;
 
   const [phase, setPhase] = useState<Phase>("waiting");
   const [trip, setTrip] = useState<CreateTripResponse | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-  // The same share must only ever create one trip.
-  const handled = useRef<string | null>(null);
 
   async function launch(t: CreateTripResponse) {
     setPhase("launching");
     try {
       await launchNavigation(t.launchUrl);
       setPhase("done");
-      setMessage("You're all set. SpotiDrive is following your trip.");
+      setMessage(`You're all set. ${APP_NAME} is following your trip.`);
     } catch (e) {
       setPhase("error");
       setMessage(`Couldn't open Maps: ${String(e)}`);
     }
   }
 
-  useEffect(() => {
-    // Cleared after a successful trip, so sharing the same place again later works.
-    if (!text) {
-      handled.current = null;
-      return;
+  async function start(mode: TravelMode) {
+    if (!incoming) return;
+    setPhase("creating");
+    setMessage(null);
+    setTrip(null); // a second share while this screen is open
+    try {
+      const created = await startTrip(baseUrl, { shared: incoming }, mode);
+      setTrip(created);
+      setStarted(incoming);
+      clearSharedPayloads(); // so sharing the same place again later works
+      await launch(created);
+    } catch (e) {
+      setPhase("error");
+      setMessage(`Couldn't start a trip: ${e instanceof Error ? e.message : String(e)}`);
     }
-    if (handled.current === text) return;
-    handled.current = text;
-    (async () => {
-      setPhase("creating");
-      setMessage(null);
-      const res = await google.createTripFromShare(baseUrl, text);
-      if (res.ok && res.body && typeof res.body === "object") {
-        const body = res.body as CreateTripResponse;
-        setTrip(body);
-        clearSharedPayloads();
-        await launch(body);
-      } else {
-        setPhase("error");
-        setMessage(`Couldn't start a trip: ${errorText(res)}`);
-      }
-    })();
-  }, [text, baseUrl]);
+  }
 
   const where = trip?.destination?.destination ?? trip?.destination?.placeId;
 
@@ -68,11 +64,21 @@ export default function ShareScreen() {
 
       <Section title="Shared from Maps / Waze">
         <Text style={{ color: colors.text }} selectable>
-          {text ?? "Nothing shared yet. In Google Maps, open a place → Share → SpotiDrive."}
+          {text ?? `Nothing shared yet. In Google Maps, open a place → Share → ${APP_NAME}.`}
         </Text>
       </Section>
 
       <Section title="Trip">
+        {incoming && (
+          <>
+            <Text style={{ color: colors.text }}>How are you going?</Text>
+            <ModePicker
+              value={null}
+              onPick={start}
+              disabled={phase === "creating" || phase === "launching"}
+            />
+          </>
+        )}
         {(phase === "creating" || phase === "launching") && (
           <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
             <ActivityIndicator color={colors.accent} />
@@ -86,7 +92,11 @@ export default function ShareScreen() {
         {trip && phase !== "launching" && (
           <Button title="Open in Maps again" onPress={() => launch(trip)} secondary />
         )}
-        <Button title="Go to Drive tab" onPress={() => router.replace("/")} secondary />
+        <Button
+          title={trip ? "Next: choose your music" : "Back"}
+          onPress={() => router.dismissTo("/")}
+          secondary={!trip}
+        />
       </Section>
     </ScrollView>
   );

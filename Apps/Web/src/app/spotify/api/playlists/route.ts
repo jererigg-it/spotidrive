@@ -1,4 +1,5 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
+import { withUser } from "@/app/account/util/withUser";
 import { RefreshToken } from "@/app/spotify/util/refresher";
 import { problem, fromSpotify } from "@/app/spotify/util/respond";
 import type {
@@ -17,10 +18,10 @@ const MAX_PAGES = 20;
  * collaborative; dev-mode Spotify returns 403 for followed ones), skipping
  * empty ones. Optional ?q= filters by name, case-insensitive.
  */
-export async function GET(request: NextRequest) {
+export const GET = withUser(async (user, request) => {
   const q = request.nextUrl.searchParams.get("q")?.trim().toLowerCase() ?? "";
 
-  const token = await RefreshToken();
+  const token = await RefreshToken(user.id);
   if (token === undefined) {
     return problem("not_logged_in");
   }
@@ -61,4 +62,4 @@ export async function GET(request: NextRequest) {
     );
 
   return NextResponse.json(payload, { status: 200 });
-}
+});

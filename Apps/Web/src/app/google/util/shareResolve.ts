@@ -1,7 +1,7 @@
 // Resolves text shared from Google Maps / Waze to a destination string.
 // Network part: follows a maps.app.goo.gl short link (Google hosts only) and
 // parses the final URL with the pure helpers in share.ts.
-import { destinationFromUrl, isAllowedRedirectHost, parseShared } from "./share";
+import { destinationFromUrl, isAllowedRedirectHost, isTripProgress, parseShared } from "./share";
 
 export type ResolvedShare = { destination: string; source: string };
 
@@ -11,6 +11,11 @@ const TIMEOUT_MS = 8_000;
 export class ShareError extends Error {}
 
 export async function resolveShared(text: string): Promise<ResolvedShare> {
+  if (isTripProgress(text)) {
+    throw new ShareError(
+      "Maps only shared your progress, not where you're going. Share the place instead: open it in Maps and tap Share",
+    );
+  }
   const parsed = parseShared(text);
   if (parsed.destination) return { destination: parsed.destination, source: parsed.source ?? "text" };
   if (!parsed.shortLink) {

@@ -2,7 +2,7 @@
 // Whole drives with a pretend Spotify, a pretend Google and a pretend clock.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ENDINGS, describeEnding, endingOf, newState, step } from "../src/app/drive/util/djSteps.ts";
+import { ENDINGS, addSong, describeEnding, endingOf, newState, step } from "../src/app/drive/util/djSteps.ts";
 import { pickNext } from "../src/app/drive/util/songPicker.ts";
 
 const sec = (s) => s * 1000;
@@ -145,7 +145,9 @@ test("log: measures a late ending", async () => {
 });
 
 test("log: measures an early ending, even though Spotify played on", async () => {
-  const w = world({ driveSecs: 1800, readings: [[0, 1740]] });
+  const w = world({ driveSecs: 1800 });
+  const pick = w.deps.pick;
+  w.deps.pick = (...args) => (w.now > sec(1400) ? null : pick(...args)); // ran out of songs
   const { state } = await run(w);
   assert.ok(w.log.at(-1).uri.startsWith("own"), "Spotify should have carried on");
   const { lateMs } = endingOf(state);
@@ -165,7 +167,7 @@ test("log: a last song that was paused doesn't count", async () => {
   while (w.now < sec(1790)) w.advance((await step(state, w.deps)).waitMs);
   w.paused = true;
   w.now = sec(1801);
-  assert.ok("stop" in (await step(state, w.deps)));
+  await run(w, state);
   assert.equal(endingOf(state).cutShort, true);
 });
 
@@ -185,23 +187,19 @@ test("log: never contains a song name or id", async () => {
   assert.ok(!/"(uri|name)"/.test(text) && !/"(p|own)\d+"/.test(text));
 });
 
-const EARLY = { driveSecs: 1800, readings: [[0, 1740]] }; // music over before arriving
+const EARLY = { driveSecs: 1800, skipAt: 1700 }; // our music was skipped before arriving
 const LATE = { driveSecs: 1800, readings: [[0, 1830]] }; // still playing on arrival
 
 async function drivenWith(ending, options) {
   const w = world(options);
+  if (options.skipAt) skipTo(w, options.skipAt);
   const { reason, state } = await run(w, newState(pool, undefined, ending));
   assert.equal(reason, "You've arrived");
   return { w, state, ownSongs: w.log.filter((e) => e.uri.startsWith("own")).length };
 }
 
-test("ending 'pause': stops after our last song, and still measures it", async () => {
-  const { w, state, ownSongs } = await drivenWith("pause", EARLY);
-  assert.equal(ownSongs, 0);
-  assert.ok(w.paused && w.pausedAt < sec(1800), "should have paused while driving");
-  assert.ok(endingOf(state).lateMs < 0 && !endingOf(state).cutShort);
-  const late = await drivenWith("pause", LATE);
-  assert.ok(late.w.paused && late.w.pausedAt > sec(1800) && late.ownSongs === 0);
+test("there are two endings: finish the song then stop, or keep playing", () => {
+  assert.deepEqual([...ENDINGS], ["arrive", "continue"]);
 });
 
 test("ending 'continue': never pauses, and still measures it", async () => {
@@ -215,23 +213,6 @@ test("ending 'continue': never pauses, and still measures it", async () => {
 test("ending 'arrive': lets Spotify's extra song finish", async () => {
   const { w, ownSongs } = await drivenWith("arrive", EARLY);
   assert.equal(ownSongs, 1);
-  assert.ok(w.pausedAt - w.log.at(-1).at > sec(190), "cut the song off");
-});
-
-test("ending 'arrive-quick': cuts off an extra song that has just begun", async () => {
-  // Google runs 25 s short, so we arrive just after our last song ends.
-  const quick = await drivenWith("arrive-quick", { driveSecs: 1800, readings: [[0, 1775]] });
-  const w = quick.w;
-  assert.equal(quick.ownSongs, 1, "no extra song, so nothing was tested");
-  assert.ok(w.pausedAt - sec(1800) <= sec(20), `paused ${w.pausedAt - sec(1800)} ms after arriving`);
-  // Our own song is never cut off, however recently it began.
-  const late = await drivenWith("arrive-quick", LATE);
-  assert.equal(late.ownSongs, 0);
-  assert.ok(endingOf(late.state).lateMs > 0 && !endingOf(late.state).cutShort);
-});
-
-test("ending 'arrive-quick': an extra song well under way gets to finish", async () => {
-  const { w } = await drivenWith("arrive-quick", EARLY);
   assert.ok(w.pausedAt - w.log.at(-1).at > sec(190), "cut the song off");
 });
 
@@ -262,19 +243,17 @@ test("a song Spotify plays under another id is still recognised", async () => {
 
 test("crossfade: learned from the song changes, so the ending isn't early", async () => {
   for (const overlap of [0, 5, 12]) {
-    for (const ending of ["arrive", "pause"]) {
-      const w = world({ driveSecs: 1800, overlap });
-      const { reason, state } = await run(w, newState(pool, undefined, ending));
-      assert.equal(reason, "You've arrived");
-      const { lateMs, cutShort } = endingOf(state);
-      const which = `${overlap} s, ${ending}: ${lateMs}`;
-      assert.ok(lateMs >= 0 && lateMs <= sec(60) && !cutShort, which);
-      // Arriving in the last few seconds of our song is noticed too late to stop
-      // Spotify starting another: that is what the "arrive-quick" ending is for.
-      if (ending === "arrive" && lateMs <= sec(6)) continue;
-      assert.ok(w.log.every((e) => e.uri.startsWith("p")), `heard Spotify's own song: ${which}`);
-      assert.ok(Math.abs(w.pausedAt - sec(1800) - lateMs) <= 2_000, `paused at the wrong time: ${which}`);
-    }
+    const w = world({ driveSecs: 1800, overlap });
+    const { reason, state } = await run(w, newState(pool, undefined, "arrive"));
+    assert.equal(reason, "You've arrived");
+    const { lateMs, cutShort } = endingOf(state);
+    const which = `${overlap} s: ${lateMs}`;
+    assert.ok(lateMs >= 0 && lateMs <= sec(60) && !cutShort, which);
+    // Arriving in the last few seconds of our song is noticed too late to stop
+    // Spotify starting another, so that one plays to its end instead.
+    if (lateMs <= sec(6)) continue;
+    assert.ok(w.log.every((e) => e.uri.startsWith("p")), `heard Spotify's own song: ${which}`);
+    assert.ok(Math.abs(w.pausedAt - sec(1800) - lateMs) <= 2_000, `paused at the wrong time: ${which}`);
   }
 });
 
@@ -320,4 +299,213 @@ test("log: measures the gap between songs, but not a skip", async () => {
   w.current = { ...song("own9", 200), startedAt: w.now }; // skipped
   await step(s, w.deps);
   assert.equal(w.events.filter((e) => e.kind === "song").at(-1).gapMs, undefined);
+});
+
+const PICKED = { first: [pool[3], pool[7]], last: [] };
+
+test("the first song is queued at once, so an early skip lands on it", async () => {
+  const w = world({ driveSecs: 1800, firstSong: 200 });
+  const s = newState(pool, undefined, "arrive", PICKED);
+  await step(s, w.deps);
+  assert.deepEqual(w.queue.map((q) => q.uri), ["p3"]);
+  w.now += sec(20);
+  w.current = { ...w.queue.shift(), startedAt: w.now }; // skipped
+  await step(s, w.deps);
+  assert.ok(s.current.ours, "the skip didn't land on our song");
+  assert.equal(w.queue.length, 0, "only the first song is queued early");
+});
+
+test("the first song waits until there's a trip time to budget with", async () => {
+  const w = world({ driveSecs: 1800, firstSong: 300, readings: [[0, null], [45, 1755]] });
+  const s = newState(pool, undefined, "arrive", PICKED);
+  w.advance((await step(s, w.deps)).waitMs);
+  assert.equal(w.queue.length, 0);
+  while (w.queue.length === 0 && w.now < sec(250)) w.advance((await step(s, w.deps)).waitMs);
+  assert.ok(w.now <= sec(90), `queued after ${w.now / 1000} s`);
+  assert.deepEqual(w.queue.map((q) => q.uri), ["p3"]);
+});
+
+test("nothing fits at the start: decides again near the end of the song", async () => {
+  const w = world({ driveSecs: 1800, firstSong: 300, readings: [[0, 200], [100, 1700]] });
+  const s = newState(pool, undefined, "arrive", PICKED);
+  w.advance((await step(s, w.deps)).waitMs);
+  assert.equal(w.queue.length, 0);
+  assert.equal(s.note, "Playing");
+  assert.ok(!w.events.some((e) => e.kind === "nothing fits"));
+  while (w.queue.length === 0 && w.now < sec(300)) w.advance((await step(s, w.deps)).waitMs);
+  assert.ok(w.now >= sec(255) && w.queue.length === 1);
+});
+
+// ---- Songs the user adds themselves ------------------------------------------
+
+/** Drives with `count` songs added by hand about 200 s in. */
+async function drivenWithAdded(count, options, state = newState(pool)) {
+  const w = world(options);
+  const mine = Array.from({ length: count }, (_, i) => song(`mine${i}`, 210));
+  let added = false;
+  for (let i = 0; i < 5000; i++) {
+    const r = await step(state, w.deps);
+    if ("stop" in r) return { w, state, reason: r.stop };
+    w.advance(r.waitMs);
+    if (!added && w.now > sec(200)) {
+      added = true;
+      for (const s of mine) {
+        w.queue.push(s);
+        addSong(state, s);
+      }
+    }
+  }
+  assert.fail("never stopped");
+}
+
+test("added songs: they play, and the drive still ends on time", async () => {
+  for (const driveSecs of [900, 1800]) {
+    for (const count of [1, 2]) {
+      const { w, state, reason } = await drivenWithAdded(count, { driveSecs });
+      const which = `${count} in ${driveSecs} s`;
+      assert.equal(reason, "You've arrived");
+      assert.equal(w.log.filter((e) => e.uri.startsWith("mine")).length, count, `${which}: not all played`);
+      assert.equal(w.queue.length, 0, `${which}: something was left in the queue`);
+      const { lateMs, cutShort } = endingOf(state);
+      assert.ok(lateMs >= 0 && lateMs <= sec(60) && !cutShort, `${which}: ended ${lateMs} ms late`);
+    }
+  }
+});
+
+test("added songs: ending on one counts as our music ending", async () => {
+  // It starts 250-390 s in, whichever song was picked, so it's always the one on at 440 s.
+  const { w, state } = await drivenWithAdded(1, { driveSecs: 440 });
+  const mine = w.log.find((e) => e.uri === "mine0");
+  assert.equal(w.log.at(-1).uri, "mine0");
+  assert.equal(endingOf(state).lateMs, mine.at + sec(210) - sec(440));
+});
+
+test("added songs: one that was skipped past doesn't hold up the DJ", async () => {
+  const w = world({ driveSecs: 1800 });
+  const s = newState(pool);
+  w.advance((await step(s, w.deps)).waitMs);
+  addSong(s, song("mine0", 210)); // Spotify played it and moved on between two looks
+  w.queue = [];
+  w.current = { ...song("own7", 200), startedAt: w.now };
+  while (w.queue.length === 0 && w.now < sec(400)) w.advance((await step(s, w.deps)).waitMs);
+  assert.ok(w.queue[0]?.uri.startsWith("p"), "never queued again");
+});
+
+test("added songs: known even if Spotify plays them under another id", async () => {
+  const w = world({ driveSecs: 1800, firstSong: 60 });
+  const s = newState(pool);
+  const mine = song("mine0", 210);
+  w.queue.push(mine);
+  addSong(s, mine);
+  await step(s, w.deps);
+  assert.equal(w.queue.length, 1, "queued one of its own on top");
+  const asReported = w.deps.playing;
+  w.deps.playing = async () => {
+    const p = await asReported();
+    if (p.song.uri === "mine0") Object.assign(p.song, { uri: "copy", name: "mine0" });
+    return p;
+  };
+  w.advance(sec(61));
+  await step(s, w.deps);
+  assert.deepEqual(s.added, []);
+  assert.ok(s.current.ours);
+});
+
+// ---- Making sure it really stops ----------------------------------------------
+
+/** At this time the listener skips past our song, to one of Spotify's own. */
+function skipTo(w, atSecs) {
+  const advance = w.advance;
+  let skipped = false;
+  w.advance = (ms) => {
+    advance(ms);
+    if (skipped || w.now < sec(atSecs)) return;
+    skipped = true;
+    w.queue = [];
+    w.current = { ...song("own-skip", 200), startedAt: w.now };
+    w.log.push({ uri: "own-skip", at: w.now });
+  };
+}
+
+/** Spotify says nothing is playing for `secs` once our last song is over. */
+async function drivenWithSilence(secs, ending, { really = false } = {}) {
+  const w = world({ driveSecs: 1800 });
+  skipTo(w, 1700); // so our music is over before arriving
+  const asReported = w.deps.playing;
+  let from = null;
+  w.deps.playing = async () => {
+    const p = await asReported();
+    if (w.now > sec(600) && p.song.uri.startsWith("own")) from ??= w.now;
+    if (from === null || w.now - from >= sec(secs)) return p;
+    if (really) w.paused = true;
+    return null;
+  };
+  const { state, reason } = await run(w, newState(pool, undefined, ending));
+  assert.equal(reason, "You've arrived");
+  assert.ok(from !== null && from < sec(1800), "there was no silence before arriving");
+  return { w, state };
+}
+
+test("arriving during a false silence: Spotify still gets paused", async () => {
+  // First real drive: Spotify said nothing was playing, then played on for good.
+  for (const secs of [15, 45, 90]) {
+    const { w } = await drivenWithSilence(secs, "arrive");
+    assert.ok(w.pausedAt > sec(1800), `${secs} s of silence: never paused`);
+    assert.ok(w.pausedAt - w.log.at(-1).at > sec(190), "cut the song off");
+  }
+});
+
+test("arriving when the music really has stopped: gives up after two minutes", async () => {
+  const { w } = await drivenWithSilence(Infinity, "arrive", { really: true });
+  assert.equal(w.pausedAt, undefined);
+  assert.ok(w.now >= sec(1920) && w.now <= sec(1950), `stopped at ${w.now / 1000 - 1800} s`);
+});
+
+test("arriving in silence with 'continue': nothing to stop, so it's done", async () => {
+  const { w } = await drivenWithSilence(Infinity, "continue");
+  assert.ok(w.now <= sec(1830));
+  assert.equal(w.paused, false);
+});
+
+test("log: a silence is written once, and again when it ends", async () => {
+  const { w } = await drivenWithSilence(45, "arrive");
+  const silent = w.events.filter((e) => e.kind === "not playing");
+  const back = w.events.filter((e) => e.kind === "playing again");
+  assert.deepEqual(silent.map((e) => e.reported), ["nothing"]);
+  assert.equal(back.length, 1);
+  assert.ok(back[0].afterMs >= sec(45) && back[0].afterMs <= sec(70), `${back[0].afterMs}`);
+});
+
+test("a new trip right after arriving in silence doesn't inherit the old music", async () => {
+  const w = world({ driveSecs: 1800 });
+  const s = newState(pool);
+  while (w.now < sec(1790)) w.advance((await step(s, w.deps)).waitMs);
+  w.paused = true;
+  w.now = sec(1801);
+  assert.ok("waitMs" in (await step(s, w.deps)), "gave up at once");
+  const queued = w.queue.length;
+  w.paused = false;
+  w.deps.drive = async () => ({ arrived: false, remainingMs: sec(900), tripId: "new" });
+  assert.deepEqual(await step(s, w.deps), { stop: "You've arrived" });
+  assert.equal(w.queue.length, queued);
+});
+
+// ---- Still playing on arrival --------------------------------------------------
+
+test("Maps says 0 but we're not there yet: another of our songs is queued", async () => {
+  // First real drive: Maps expected us a minute before we got there.
+  for (let i = 0; i < 50; i++) {
+    const early = 20 + i * 2;
+    const w = world({ driveSecs: 900, readings: [[0, 900 - early]] });
+    const { state } = await run(w);
+    assert.ok(w.log.every((e) => e.uri.startsWith("p")), `${early} s: one of Spotify's own played`);
+    assert.ok(endingOf(state).lateMs >= 0, `${early} s: the music ended early`);
+    assert.ok(w.paused);
+  }
+});
+
+test("Maps was right: no extra song is queued after arriving", async () => {
+  const w = world({ driveSecs: 900 });
+  await run(w);
+  assert.equal(w.queue.length, 0);
 });

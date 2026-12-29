@@ -1,11 +1,12 @@
-// /drive/api/music: the app's remote control for the drive DJ.
+// /drive/api/music: the app's remote control for the user's drive DJ.
 // GET    -> what it's doing
 // POST   { playlistId, name, mode, start, picks, favourites } -> start (or switch).
 //        mode is "shuffle", "order" (from the song `start`) or "pick" (`picks`);
 //        songs are given as Spotify uris
-// PATCH  { ending } -> choose what happens after the last song
+// PATCH  { ending } -> choose what happens on arrival
 // DELETE -> stop queueing. Songs already in Spotify's queue stay there.
-import { connection, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
+import { withUser } from "@/app/account/util/withUser";
 import { currentDrive, djStatus, setDjEnding, startDj, stopDj } from "@/app/drive/util/dj";
 import { isEnding, readEnding, saveEnding } from "@/app/drive/util/endingChoice";
 import { makePlan } from "@/app/drive/util/plan";
@@ -13,28 +14,25 @@ import { isSpotifyId, playlistTracks } from "@/app/spotify/util/playlistTracks";
 import { RefreshToken } from "@/app/spotify/util/refresher";
 import { problem } from "@/app/spotify/util/respond";
 
-async function status(code = 200) {
-  return NextResponse.json({ ...djStatus(), ending: await readEnding() }, { status: code });
+async function status(userId: string, code = 200) {
+  return NextResponse.json({ ...djStatus(userId), ending: await readEnding(userId) }, { status: code });
 }
 
-export async function GET() {
-  await connection(); // always answer live, never from a pre-built page
-  return status();
-}
+export const GET = withUser((user) => status(user.id));
 
-export async function POST(request: Request) {
+export const POST = withUser(async (user, request) => {
   const body = await request.json().catch(() => null);
   const id = body?.playlistId;
   if (typeof id !== "string" || !isSpotifyId(id)) {
     return problem("bad_input", "playlistId must be 22 letters or digits");
   }
 
-  const drive = await currentDrive(false);
+  const drive = await currentDrive(user.id, false);
   if (!drive || drive.arrived) {
     return NextResponse.json({ error: "Create a trip first, then start the music" }, { status: 409 });
   }
 
-  const token = await RefreshToken();
+  const token = await RefreshToken(user.id);
   if (token === undefined) return problem("not_logged_in");
 
   const result = await playlistTracks(id, token);
@@ -46,25 +44,26 @@ export async function POST(request: Request) {
   if ("error" in plan) return problem("bad_input", plan.error);
 
   startDj(
+    user.id,
     typeof body.name === "string" ? body.name.slice(0, 200) : "Playlist",
     songs,
     plan,
-    await readEnding(),
+    await readEnding(user.id),
     drive.tripId,
   );
-  return status(201);
-}
+  return status(user.id, 201);
+});
 
-export async function PATCH(request: Request) {
+export const PATCH = withUser(async (user, request) => {
   const body = await request.json().catch(() => null);
   const ending = body?.ending;
   if (!isEnding(ending)) return problem("bad_input", "Unknown ending");
-  await saveEnding(ending);
-  setDjEnding(ending); // takes effect at once, even mid-drive
-  return status();
-}
+  await saveEnding(user.id, ending);
+  setDjEnding(user.id, ending); // takes effect at once, even mid-drive
+  return status(user.id);
+});
 
-export async function DELETE() {
-  stopDj();
-  return status();
-}
+export const DELETE = withUser(async (user) => {
+  stopDj(user.id);
+  return status(user.id);
+});

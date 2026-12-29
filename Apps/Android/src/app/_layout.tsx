@@ -2,7 +2,10 @@ import { router, Stack, usePathname } from "expo-router";
 import { useIncomingShare } from "expo-sharing";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useRef } from "react";
-import { SettingsProvider } from "@/lib/settings";
+import { Pressable, Text } from "react-native";
+import { colors } from "@/components/ui";
+import { APP_NAME } from "@/lib/appName";
+import { SettingsProvider, useSettings } from "@/lib/settings";
 
 /**
  * Opens the Share screen whenever text has been shared to the app.
@@ -31,16 +34,54 @@ function OpenShareScreen() {
   return null;
 }
 
+/** Top right of the trip screen. A plain glyph, so no icon library is needed. */
+function SettingsButton() {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Settings"
+      onPress={() => router.push("/settings")}
+      style={({ pressed }) => ({
+        width: 48,
+        height: 48,
+        alignItems: "center",
+        justifyContent: "center",
+        opacity: pressed ? 0.5 : 1,
+      })}
+    >
+      <Text style={{ color: colors.text, fontSize: 24 }}>⚙</Text>
+    </Pressable>
+  );
+}
+
+/** Until the phone has joined, the join screen is the only one that exists. */
+function Screens() {
+  const signedIn = useSettings().name !== null;
+  return (
+    <>
+      {signedIn && <OpenShareScreen />}
+      <Stack>
+        <Stack.Protected guard={signedIn}>
+          <Stack.Screen name="index" options={{ title: APP_NAME, headerRight: SettingsButton }} />
+          <Stack.Screen name="settings" options={{ title: "Settings" }} />
+          <Stack.Screen name="share" options={{ title: "Shared destination" }} />
+          <Stack.Screen name="add-song" options={{ title: "Add a song" }} />
+          <Stack.Screen name="drive-music" options={{ title: "Trip music" }} />
+          <Stack.Screen name="spotify-login" options={{ title: "Spotify" }} />
+        </Stack.Protected>
+        <Stack.Protected guard={!signedIn}>
+          <Stack.Screen name="join" options={{ title: APP_NAME }} />
+        </Stack.Protected>
+      </Stack>
+    </>
+  );
+}
+
 export default function RootLayout() {
   return (
     <SettingsProvider>
       <StatusBar style="dark" />
-      <OpenShareScreen />
-      <Stack>
-        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen name="share" options={{ title: "Shared destination" }} />
-        <Stack.Screen name="drive-music" options={{ title: "Drive music" }} />
-      </Stack>
+      <Screens />
     </SettingsProvider>
   );
 }
