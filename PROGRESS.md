@@ -349,6 +349,7 @@ All five stages of `docs/superpowers/specs/2026-12-29-themes-design.md` are buil
 - **Two themes, Road and Tape**, chosen in Settings and saved on the phone under its own key, so signing out doesn't reset them. "Dark at night" follows the phone.
 - **How colours work:** `useStyles()` for the shared styles, `useTheme()` for a colour, `themedStyles()` for a file's own styles. Colours are named by job (`sheet`, `chosen`), and tests check that they're readable and that no screen names a real colour.
 - **The picture shows the trip.** `songStretches.ts` turns the time left into stretches: the song on now, the next one, music still being chosen, then the favourites. Road paints them along the road and Tape lists them on the card. The car is always in the middle of the road.
+- **Each way to travel has its own avatar in Road** (`Traveller.tsx`): a car, a bus for Transit, a stick man for Walk and a bike for Cycle. It changes as soon as a way is tapped, and moves while music plays. Tape has nobody on the road.
 - **Labels on the road** take the closest free place to their own stretch, and are left out if there's no room (`placeLabels`).
 - **Movement** only runs while music plays, and not at all if the phone reduces motion.
 - **The extra trip controls** (ending, distance, change the music, end the trip, settings) are on a sheet behind the song panel.
@@ -366,7 +367,7 @@ All five stages of `docs/superpowers/specs/2026-12-29-themes-design.md` are buil
 
 **New files** (in `Apps/Android` unless it says otherwise)
 - `src/theme/`: `themes.ts`, `theme.tsx`
-- `src/pictures/`: `Picture.tsx`, `RoadPicture.tsx`, `TapePicture.tsx`, `ThemeCard.tsx`, `Icon.tsx`, `roadShape.ts`, `motion.ts`
+- `src/pictures/`: `Picture.tsx`, `RoadPicture.tsx`, `TapePicture.tsx`, `Traveller.tsx`, `ThemeCard.tsx`, `Icon.tsx`, `roadShape.ts`, `motion.ts`
 - `src/components/Layout.tsx`
 - `src/lib/`: `songStretches.ts`, `tripWords.ts`, `usePlaying.ts`
 - `assets/fonts/`: `ArchivoExpanded-Black.ttf` and its licence

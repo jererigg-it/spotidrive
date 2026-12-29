@@ -119,6 +119,15 @@ Song, artist and playlist names stay in the phone's own font, as Spotify recomme
 - In Settings: "Open Spotify's apps page", the sign-out warning and the build details.
 - Screens with no drawing: join, connect Spotify, `spotify-login`, share and the agreement. Use the same heading, sheet and buttons, with no picture.
 
+### Who is on the road (added 29 Dec)
+
+Jerry asked for a different avatar for each way to travel: a car for Drive, a bus for Transit, a stick man for Walk and a bike for Cycle. Road only: Tape has nobody on the road.
+
+- Picture: `docs/design/themes/road-1b-ways-to-travel.png`. The shapes are in `Apps/Android/src/pictures/Traveller.tsx`.
+- On "Where to?" the avatar changes as soon as a way to travel is tapped. During the trip and on arrival it follows the trip's own `mode`.
+- "Over to Maps" only shows for drives, so it always has the car.
+- All four stand on the same spot, in the middle of the road. While music plays, the car and bus hum, the stick man steps and the bike leans from side to side.
+
 ## 3. Real songs on the road
 
 The drive picture needs more than the server sends. `djStatus` in `Apps/Web/src/app/drive/util/dj.ts` gives the next song's name and a count of favourites, with no lengths or favourite names.

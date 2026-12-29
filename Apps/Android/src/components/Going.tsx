@@ -97,6 +97,7 @@ export function Going({ trip, music, onMusic, onChangeMusic, onProblem, onEndTri
           <Picture
             {...space}
             scene={arrived ? "arrived" : "driving"}
+            mode={trip?.mode}
             songs={songs}
             moving={playing.isPlaying}
             label={placeOf(trip) ?? ""}
