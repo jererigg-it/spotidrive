@@ -1,4 +1,4 @@
-// Small shared building blocks for the backend test screens.
+// Small shared building blocks for the screens.
 import type { ReactNode } from "react";
 import {
   ActivityIndicator,
@@ -9,7 +9,6 @@ import {
   View,
   type TextInputProps,
 } from "react-native";
-import type { ApiResult } from "@/lib/api";
 
 export const colors = {
   bg: "#F4F5F7",
@@ -24,10 +23,15 @@ export const colors = {
   bad: "#B91C1C",
 };
 
-export function Section({ title, children }: { title: string; children: ReactNode }) {
+/** "Step 1 of 3", above a screen's heading. */
+export function StepLabel({ children }: { children: ReactNode }) {
+  return <Text style={styles.label}>{children}</Text>;
+}
+
+export function Section({ title, children }: { title?: string; children: ReactNode }) {
   return (
     <View style={styles.card}>
-      <Text style={styles.cardTitle}>{title}</Text>
+      {title && <Text style={styles.cardTitle}>{title}</Text>}
       {children}
     </View>
   );
@@ -96,32 +100,6 @@ export function Row({ label, value }: { label: string; value: ReactNode }) {
   );
 }
 
-/** Status line + pretty-printed body of the last backend call. */
-export function ResponseView({ result, label }: { result: ApiResult | null; label?: string }) {
-  if (!result) return null;
-  const tone =
-    result.status === 0 ? colors.bad : result.ok ? colors.ok : result.status < 500 ? colors.warn : colors.bad;
-  const head =
-    result.status === 0 ? `No response · ${result.error}` : `HTTP ${result.status} · ${result.ms} ms`;
-  const body =
-    result.body == null
-      ? "(empty body)"
-      : typeof result.body === "string"
-        ? result.body
-        : JSON.stringify(result.body, null, 2);
-  return (
-    <View style={styles.response}>
-      <Text style={[styles.responseHead, { color: tone }]}>
-        {label ? `${label}: ` : ""}
-        {head}
-      </Text>
-      <Text style={styles.mono} selectable>
-        {body}
-      </Text>
-    </View>
-  );
-}
-
 export function Note({ children }: { children: ReactNode }) {
   return <Text style={styles.note}>{children}</Text>;
 }
@@ -137,6 +115,9 @@ export const styles = StyleSheet.create({
     padding: 16,
     gap: 12,
   },
+  heading: { fontSize: 26, fontWeight: "700", color: colors.text },
+  body: { fontSize: 15, color: colors.text },
+  listRow: { flexDirection: "row", gap: 10, alignItems: "center" },
   cardTitle: { fontSize: 17, fontWeight: "600", color: colors.text },
   button: {
     backgroundColor: colors.accent,
@@ -171,13 +152,5 @@ export const styles = StyleSheet.create({
   row: { flexDirection: "row", justifyContent: "space-between", gap: 12 },
   rowLabel: { color: colors.muted, fontSize: 14 },
   rowValue: { color: colors.text, fontSize: 14, flexShrink: 1, textAlign: "right" },
-  response: {
-    backgroundColor: "#0F1115",
-    borderRadius: 8,
-    padding: 12,
-    gap: 6,
-  },
-  responseHead: { fontWeight: "600", fontSize: 13 },
-  mono: { fontFamily: "monospace", fontSize: 12, color: "#D1D5DB" },
   note: { fontSize: 13, color: colors.muted, lineHeight: 18 },
 });

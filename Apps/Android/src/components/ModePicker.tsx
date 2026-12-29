@@ -1,4 +1,5 @@
 // How the trip is made, with what each choice means for the user.
+import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Note, colors } from "@/components/ui";
 import type { TravelMode } from "@/lib/api";
@@ -19,10 +20,13 @@ type Props = {
 };
 
 export function ModePicker({ value, onPick, disabled }: Props) {
+  // Most trips are drives, so the other ways stay folded until asked for.
+  const [more, setMore] = useState(false);
+  const folded = value === "drive" && !more;
   return (
     <View style={{ gap: 8 }}>
       <View style={styles.modes}>
-        {MODES.map(({ mode, label }) => (
+        {(folded ? MODES.slice(0, 1) : MODES).map(({ mode, label }) => (
           <Pressable
             key={mode}
             accessibilityRole="button"
@@ -34,8 +38,18 @@ export function ModePicker({ value, onPick, disabled }: Props) {
             <Text style={[styles.label, mode === value && { color: colors.accentText }]}>{label}</Text>
           </Pressable>
         ))}
+        {folded && (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => setMore(true)}
+            disabled={disabled}
+            style={[styles.mode, disabled && { opacity: 0.5 }]}
+          >
+            <Text style={styles.label}>Other ways ▾</Text>
+          </Pressable>
+        )}
       </View>
-      {value === "drive" ? (
+      {folded ? null : value === "drive" ? (
         <Note>Taking a taxi? Choose Drive and follow along in Maps.</Note>
       ) : (
         <Note>

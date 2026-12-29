@@ -92,8 +92,11 @@ export default function ShareScreen() {
         {trip && phase !== "launching" && (
           <Button title="Open in Maps again" onPress={() => launch(trip)} secondary />
         )}
-        {trip && <Button title="Choose music" onPress={() => router.replace("/spotify")} />}
-        <Button title="Go to your trip" onPress={() => router.replace("/")} secondary />
+        <Button
+          title={trip ? "Next: choose your music" : "Back"}
+          onPress={() => router.dismissTo("/")}
+          secondary={!trip}
+        />
       </Section>
     </ScrollView>
   );

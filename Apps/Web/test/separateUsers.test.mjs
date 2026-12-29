@@ -128,10 +128,18 @@ test("readings arriving together are all kept", async () => {
 
 test("each user has their own ending", async () => {
   const before = await endings.readEnding(ben);
-  const other = ["pause", "continue", "arrive", "arrive-quick"].find((e) => e !== before);
+  const other = ["arrive", "continue"].find((e) => e !== before);
   await endings.saveEnding(ann, other);
   assert.equal(await endings.readEnding(ann), other);
   assert.equal(await endings.readEnding(ben), before);
+});
+
+test("an ending that no longer exists becomes the usual one", async () => {
+  for (const gone of ["pause", "arrive-quick"]) {
+    assert.equal(endings.isEnding(gone), false);
+    await endings.saveEnding(ann, gone); // as saved by an older version
+    assert.equal(await endings.readEnding(ann), "arrive");
+  }
 });
 
 // ---- The DJ ----------------------------------------------------------------
@@ -166,6 +174,22 @@ test("two DJs run at once, each with its own songs, Spotify and drive", async ()
   dj.stopDj(ann);
   assert.equal(dj.djStatus(ann).active, false);
   assert.equal(dj.djStatus(ben).active, true);
+});
+
+test("a song someone adds reaches their own DJ, and survives a change of playlist", () => {
+  const start = (id) => dj.startDj(id, "list", [], { first: [], last: [] }, "arrive");
+  const mine = { uri: "spotify:track:mine", name: "Mine", duration_ms: 200_000 };
+  start(ann);
+  start(ben);
+  dj.songAdded(ann, mine);
+  assert.equal(dj.djStatus(ann).next, "Mine");
+  assert.equal(dj.djStatus(ben).next, null);
+  start(ann); // it's still in Spotify's queue
+  assert.equal(dj.djStatus(ann).next, "Mine");
+  dj.stopDj(ann);
+  dj.stopDj(ben);
+  dj.songAdded(ann, mine); // no DJ running: nothing to plan around
+  assert.equal(dj.djStatus(ann).next, null);
 });
 
 test("removing a user deletes their logins, trips and drive logs, and nobody else's", async () => {

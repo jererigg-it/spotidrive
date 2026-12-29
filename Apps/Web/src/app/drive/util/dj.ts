@@ -11,7 +11,7 @@ import { ownTripId, readRecord } from "@/app/google/util/tripStore";
 import { latestReading } from "@/app/google/util/routeTrips";
 import { refreshTrip } from "@/app/google/util/trips";
 import { addToQueue, currentSong, pausePlayback, SpotifyError } from "@/app/spotify/util/player";
-import { describeEnding, endingOf, newState, overlapOf, step } from "./djSteps";
+import { addSong, describeEnding, endingOf, newState, overlapOf, step } from "./djSteps";
 import type { Deps, DjSong, DjState, Drive, Ending, LogEvent } from "./djSteps";
 import { newLog, type DriveLog } from "./driveLog";
 import { pickNext, type Plan } from "./songPicker";
@@ -106,11 +106,12 @@ export function startDj(
   tripId?: string,
 ): void {
   const before = djs.get(userId);
+  const added = before?.state.added ?? []; // still waiting in Spotify's queue
   stopDj(userId, "Replaced");
   const session: Session = {
     userId,
     playlist,
-    state: newState(pool, before?.state, ending, plan),
+    state: { ...newState(pool, before?.state, ending, plan), added },
     log: newLog(userId),
     timer: null,
     errors: 0,
@@ -138,6 +139,12 @@ export function stopDj(userId: string, reason = "Stopped"): void {
   if (session) finish(session, reason);
 }
 
+/** The user queued a song themselves, so the DJ has to plan around it. */
+export function songAdded(userId: string, song: DjSong): void {
+  const session = djs.get(userId);
+  if (session && !session.stoppedReason) addSong(session.state, song);
+}
+
 /** Switches ending on a drive that's already running. */
 export function setDjEnding(userId: string, ending: Ending): void {
   const session = djs.get(userId);
@@ -154,7 +161,7 @@ export function djStatus(userId: string) {
     active: !s.stoppedReason,
     playlist: s.playlist,
     note: s.stoppedReason ?? s.state.note,
-    next: s.stoppedReason ? null : (s.state.next?.name ?? null),
+    next: s.stoppedReason ? null : (s.state.next?.name ?? s.state.added[0]?.name ?? null),
     songsQueued: s.state.songsQueued,
     // Optional because a DJ started before a dev hot-reload won't have a plan.
     favourites: s.state.plan?.last.length ?? 0,
@@ -172,6 +179,7 @@ function finish(session: Session, reason: string) {
   // Don't hold on to Spotify data once finished.
   session.state.pool = [];
   session.state.plan = { first: [], last: [] };
+  session.state.added = [];
   session.log({ kind: "finished", reason, songsQueued: session.state.songsQueued, ending: session.state.ending, ...endingOf(session.state) });
   console.log(`[dj] ${reason} (${session.state.songsQueued} songs queued)`);
   const ending = describeEnding(session.state);
@@ -211,7 +219,7 @@ function recover(session: Session, e: unknown) {
   console.warn(`[dj] ${message}`);
 
   if (e instanceof SpotifyError) {
-    if (e.status === 401) return finish(session, "Connect Spotify again on the Spotify tab");
+    if (e.status === 401) return finish(session, "Connect Spotify again in the app");
     if (e.quota) return finish(session, "Spotify's usage limit was reached");
     if (e.status === 429) {
       if (++session.rateLimits >= MAX_RATE_LIMITS) {

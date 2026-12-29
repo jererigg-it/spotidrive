@@ -1,6 +1,6 @@
 // Thin fetch wrapper for the Spotidrive backend (Apps/Web).
-// Every call resolves to an ApiResult instead of throwing, so the test screens
-// can show the raw status, timing and body for whatever came back.
+// Every call resolves to an ApiResult instead of throwing, so the screens can
+// say what went wrong.
 
 export type ApiResult<T = unknown> = {
   ok: boolean;
@@ -165,7 +165,7 @@ export const google = {
 
 // ---- Spotify --------------------------------------------------------------
 
-export type SearchHit = {
+export type Track = {
   name: string;
   uri: string;
   album: string;
@@ -203,22 +203,21 @@ export const spotify = {
   /** 200 with NowPlaying, or 204 (no body) when nothing is playing. */
   playing: (base: string) => request<NowPlaying>(base, "/spotify/api/playing"),
   search: (base: string, track: string, artist: string) =>
-    request<SearchHit[]>(
-      base,
-      "/spotify/api/search?" + new URLSearchParams({ track, artist }).toString(),
-    ),
-  queue: (base: string, uri: string) =>
+    request<Track[]>(base, "/spotify/api/search?" + new URLSearchParams({ track, artist }).toString()),
+  /** Adds a song to Spotify's queue. The name and length help the DJ recognise it. */
+  queue: (base: string, { uri, name, duration_ms }: Track) =>
     request(base, "/spotify/api/queue?" + new URLSearchParams({ track: uri }).toString(), {
       method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, duration_ms }),
     }),
   playlists: (base: string, q = "") =>
     request<PlaylistSummary[]>(
       base,
       "/spotify/api/playlists" + (q ? "?" + new URLSearchParams({ q }).toString() : ""),
     ),
-  /** Tracks of one playlist (same shape as search hits). */
   playlistTracks: (base: string, id: string) =>
-    request<SearchHit[]>(base, `/spotify/api/playlists/${encodeURIComponent(id)}`),
+    request<Track[]>(base, `/spotify/api/playlists/${encodeURIComponent(id)}`),
   /** The Spotify page to open to connect an account. */
   startLogin: (base: string) =>
     request<{ url: string }>(base, "/spotify/api/login", { method: "POST" }),
@@ -235,7 +234,8 @@ export const spotify = {
 
 // ---- Drive music (the DJ on the server) ---------------------------------------
 
-export type DriveEnding = "pause" | "continue" | "arrive" | "arrive-quick";
+/** On arrival: let the song finish and stop, or let Spotify carry on. */
+export type DriveEnding = "arrive" | "continue";
 
 /** How a playlist is used: see the drive-music screen. */
 export type DriveMode = "shuffle" | "order" | "pick";
@@ -253,7 +253,7 @@ export type DriveMusicChoice = {
 
 export type DriveMusicStatus = {
   active: boolean;
-  /** What happens after the last song. */
+  /** What happens on arrival. */
   ending: DriveEnding;
   /** The rest is missing if it hasn't run since the server started. */
   playlist?: string;

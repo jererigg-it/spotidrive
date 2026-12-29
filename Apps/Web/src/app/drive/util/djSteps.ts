@@ -21,21 +21,13 @@ const PAUSE_EARLY_OVERLAP_MS = 1_500;
 /** Spotify's crossfade goes up to 12 s. Anything bigger was a skip. */
 const MAX_OVERLAP_MS = 13_500;
 
-/**
- * What to do once our last song is over. All four are here so Jerry can compare
- * them on real drives; the plan is to keep one and delete the rest.
- */
+/** What to do on arrival. The app asks just before the music starts. */
 export const ENDINGS = [
-  "pause", // stop after our last song, even if still driving
-  "continue", // never pause: Spotify carries on with its own songs
   "arrive", // pause once arrived, when the song then playing ends
-  "arrive-quick", // the same, but cut off a Spotify song that has only just begun
+  "continue", // never pause: Spotify carries on with its own songs
 ] as const;
 export type Ending = (typeof ENDINGS)[number];
 export const DEFAULT_ENDING: Ending = "arrive";
-
-/** "arrive-quick" cuts off a song that was less than this far in on arrival. */
-const JUST_BEGUN_MS = 30_000;
 
 export type Playing = {
   isPlaying: boolean;
@@ -93,14 +85,14 @@ export type DjState = {
   /** The song that was playing when we queued one, so we queue once per song. */
   queuedDuring: { uri: string; leftMs: number } | null;
   next: DjSong | null;
+  /** Songs the user added themselves that are still waiting in Spotify's queue. */
+  added: DjSong[];
   /** Our first song is queued as soon as it can be, so an early skip lands on it. */
   firstPending: boolean;
   songsQueued: number;
   remainingMs: number | null;
   pauseNext: boolean;
   ending: Ending;
-  /** The music is over; only waiting to see when the drive ends. */
-  musicOver: boolean;
   /** How far the last few songs overlapped (crossfade), newest last. */
   overlaps: number[];
   /** Uris we queued, to tell our songs from Spotify's own. */
@@ -130,12 +122,12 @@ export function newState(
     // Starting again during the same song must not queue a second one.
     queuedDuring: before?.queuedDuring ?? null,
     next: null,
+    added: [],
     firstPending: true,
     songsQueued: 0,
     remainingMs: null,
     pauseNext: false,
     ending,
-    musicOver: false,
     overlaps: before?.overlaps ?? [],
     ours: before?.ours ?? new Set(),
     current: null,
@@ -156,6 +148,8 @@ function knownUri(s: DjState, song: NonNullable<NonNullable<Playing>["song"]>): 
     other.uri === song.uri ||
     (other.name === song.name && Math.abs(other.duration_ms - lengthMs) <= 2_000);
   if (s.next && same(s.next)) return s.next.uri; // most likely the one we queued
+  const added = s.added.find(same);
+  if (added) return added.uri;
   if (s.pool.some((other) => other.uri === song.uri)) return song.uri;
   return s.pool.find(same)?.uri ?? song.uri;
 }
@@ -229,6 +223,24 @@ function definitelyFailed(e: unknown): boolean {
   return typeof (e as { status?: unknown })?.status === "number";
 }
 
+/**
+ * The user queued a song themselves. It counts as ours, and nothing else is
+ * queued until it's playing: only then is it known how much time is left.
+ */
+export function addSong(s: DjState, song: DjSong): void {
+  s.added.push(song);
+  s.ours.add(song.uri);
+}
+
+/** Takes added songs off the waiting list once Spotify has got to them. */
+function noteAddedPlaying(s: DjState, uri: string) {
+  if (s.added.length === 0 || s.current?.uri === uri) return; // still the same song
+  const at = s.added.findIndex((song) => song.uri === uri);
+  if (at >= 0) s.added.splice(0, at + 1); // any before it were skipped
+  // Spotify only plays its own songs once the queue is empty, so none are left.
+  else if (s.current && !s.ours.has(uri)) s.added = [];
+}
+
 /** One look at the music and the drive. Says how long to sleep, or to stop. */
 export async function step(
   s: DjState,
@@ -237,19 +249,14 @@ export async function step(
 ): Promise<Step> {
   if (s.pauseNext) {
     s.pauseNext = false;
-    const arrived = s.arrivedAt !== null;
     let failed = "";
     try {
       await d.pause();
-      d.log({ kind: "paused", duringOurs: s.current?.ours ?? false, arrived });
+      d.log({ kind: "paused", duringOurs: s.current?.ours ?? false, arrived: true });
     } catch {
       failed = " (couldn't pause Spotify)";
     }
-    if (arrived) return { stop: "You've arrived" + failed };
-    // Paused before arriving: stay on, so the log knows how early it was.
-    s.musicOver = true;
-    s.note = "The music has finished" + failed;
-    return { waitMs: NEARLY_THERE_WAIT_MS };
+    return { stop: "You've arrived" + failed };
   }
 
   const nearlyThere = s.remainingMs !== null && s.remainingMs < NEARLY_THERE_MS;
@@ -263,8 +270,6 @@ export async function step(
     s.arrivedAt = drive.arrivedAt ?? d.now();
     d.log({ kind: "arrived", arrivedAt: s.arrivedAt, tripId: drive.tripId });
   }
-
-  if (s.musicOver) return drive.arrived ? { stop: "You've arrived" } : { waitMs: longest };
 
   const playing = await d.playing();
   if (!playing?.isPlaying) {
@@ -282,6 +287,7 @@ export async function step(
 
   const { leftMs, playedMs } = playing.song;
   const uri = knownUri(s, playing.song);
+  noteAddedPlaying(s, uri);
   watchSong(s, d, uri, leftMs, playedMs);
   // Everything below cares about when the next song takes over, fade included.
   const overlapMs = overlapOf(s.overlaps);
@@ -303,12 +309,6 @@ export async function step(
       s.note = "Arrived: one more song is queued";
       return { waitMs: Math.min(endMs + 1_500, longest) };
     }
-    const sinceArriving = d.now() - (s.arrivedAt ?? d.now());
-    const playedOnArrival = playing.song.playedMs - sinceArriving; // negative: began afterwards
-    if (s.ending === "arrive-quick" && !s.current?.ours && playedOnArrival < JUST_BEGUN_MS) {
-      s.pauseNext = true;
-      return { waitMs: 0 };
-    }
     s.note = "Arrived: pausing when this song ends";
     if (endMs <= 12_000) {
       s.pauseNext = true;
@@ -319,6 +319,10 @@ export async function step(
 
   if (s.queuedDuring) {
     s.note = "Next song is queued";
+    return { waitMs: Math.min(endMs + 1_500, longest) };
+  }
+  if (s.added.length > 0) {
+    s.note = "The song you added is next";
     return { waitMs: Math.min(endMs + 1_500, longest) };
   }
   const early = endMs > LEAD_MS;
@@ -350,13 +354,6 @@ export async function step(
     if (!s.saidNothingFits) {
       s.saidNothingFits = true;
       d.log({ kind: "nothing fits", driveLeftMs: drive.remainingMs, songLeftMs: leftMs });
-    }
-    if (s.ending === "pause") {
-      if (endMs <= 5_000) {
-        s.pauseNext = true;
-        return { waitMs: pauseInMs };
-      }
-      return { waitMs: Math.min(endMs - 3_000, endMs > 15_000 ? 10_000 : 5_000) };
     }
     // Ask again shortly: a new estimate may still make room for another.
     return { waitMs: Math.min(endMs + 1_500, endMs > 15_000 ? 10_000 : 5_000) };

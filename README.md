@@ -102,7 +102,7 @@ You need Node 24, an Android development setup, Spotify Premium, and your own Sp
 3. Run `npm install` in both folders.
 4. Start the server from `Apps/Web`: `npx next dev -H 0.0.0.0 -p 3000`
 5. Install the app from `Apps/Android`: `npx expo run:android`
-6. Create your user from `Apps/Web`: `npm run users -- add YourName`. Enter the code it prints in the app, then connect Spotify on the Spotify tab.
+6. Create your user from `Apps/Web`: `npm run users -- add YourName`. Enter the code it prints in the app, then connect Spotify.
 
 After that, `npx expo start --dev-client` is enough unless something native changes. Adding `--no-dev --minify` makes the app faster, which helps on older phones.
 

@@ -27,7 +27,7 @@ export default function SpotifyLoginScreen() {
     void spotify.finishLogin(baseUrl, code, state).then((res) => {
       if (!res.ok) return setProblem(`Couldn't connect Spotify: ${errorText(res)}`);
       setSpotifyConnected(true);
-      router.replace("/spotify");
+      router.dismissTo("/");
     });
   }, [baseUrl, code, state, error]);
 
@@ -35,7 +35,7 @@ export default function SpotifyLoginScreen() {
     <ScrollView style={styles.screen} contentContainerStyle={styles.scroll}>
       <Section title="Connecting Spotify">
         {problem ? <Note>{problem}</Note> : <ActivityIndicator color={colors.accent} />}
-        {problem && <Button title="Back to Spotify tab" onPress={() => router.replace("/spotify")} />}
+        {problem && <Button title="Back" onPress={() => router.dismissTo("/")} />}
       </Section>
     </ScrollView>
   );

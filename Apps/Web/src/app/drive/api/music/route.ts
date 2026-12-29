@@ -3,7 +3,7 @@
 // POST   { playlistId, name, mode, start, picks, favourites } -> start (or switch).
 //        mode is "shuffle", "order" (from the song `start`) or "pick" (`picks`);
 //        songs are given as Spotify uris
-// PATCH  { ending } -> choose what happens after the last song
+// PATCH  { ending } -> choose what happens on arrival
 // DELETE -> stop queueing. Songs already in Spotify's queue stay there.
 import { NextResponse } from "next/server";
 import { withUser } from "@/app/account/util/withUser";

@@ -1,7 +1,8 @@
-// Settings tab: who this phone is signed in as, their Spotify connection, and
+// Settings, opened from the button on the trip screen: who this phone is signed in as, their Spotify connection, and
 // the server's address.
 import { useState } from "react";
 import { Linking, ScrollView } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { PRIVACY_URL } from "@/components/Agreement";
 import { Button, Field, Note, Row, Section, styles } from "@/components/ui";
 import { SPOTIFY_MANAGE_APPS_URL, account, errorText, spotify } from "@/lib/api";
@@ -11,6 +12,7 @@ import { useSettings, useSpotifyCheck } from "@/lib/settings";
 
 export default function SettingsScreen() {
   const { name, baseUrl, setBaseUrl, signOut, spotifyConnected, setSpotifyConnected } = useSettings();
+  const insets = useSafeAreaInsets();
   const [draft, setDraft] = useState(baseUrl);
   const [answer, setAnswer] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -41,7 +43,7 @@ export default function SettingsScreen() {
   }
 
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.scroll}>
+    <ScrollView style={styles.screen} contentContainerStyle={[styles.scroll, { paddingBottom: 24 + insets.bottom }]}>
       <Section title="Account">
         <Row label="Signed in as" value={name} />
         <Note>Signing out keeps your data on the server. You need a new invite code to come back.</Note>
@@ -49,12 +51,12 @@ export default function SettingsScreen() {
         <Button title="Sign out of this phone" onPress={leave} busy={busy === "leave"} secondary />
       </Section>
 
-      {/* Connecting is on the Spotify tab, so this only shows once that's done. */}
+      {/* Connecting is on the trip screen, so this only shows once that's done. */}
       {spotifyConnected && (
         <Section title="Spotify">
           <Row label="Status" value="Connected" />
           <Note>
-            Disconnecting deletes your Spotify login from the server and stops the music. To remove
+            Disconnecting deletes your Spotify login from the server and stops the music. To remove{" "}
             {APP_NAME}&apos;s access completely, also remove it on Spotify&apos;s apps page.
           </Note>
           <Button title="Disconnect Spotify" onPress={disconnect} busy={busy === "disconnect"} secondary />
