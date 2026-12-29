@@ -18,16 +18,7 @@ _Screenshots from the app, with made-up songs._
 
 On the way, you can add a song, which plays after any that's already queued, or stop the music. The rest of the trip is planned around what you add.
 
-```mermaid
-flowchart LR
-  App["Android app"] -->|start trip, pick playlist| Server["Next.js server"]
-  App -->|opens| Maps["Google Maps"]
-  Maps -->|drive progress| Google["Navigation Connect API"]
-  Google -->|time left| Server
-  App -->|location, when not driving| Server
-  Server <-->|time left from here| Routes["Google Routes API"]
-  Server -->|queue, pause| Spotify["Spotify Web API"]
-```
+
 
 The app is only a remote control. The server keeps the trip and the music going, so on a drive nothing is lost when Android closes the app, and the phone does no work for it while Maps is in front. On other trips, the phone only sends its location.
 
