@@ -252,6 +252,23 @@ export function addSong(s: DjState, song: DjSong): void {
   s.ours.add(song.uri);
 }
 
+/** Switches what happens on arrival, even in the last seconds before the pause. */
+export function changeEnding(s: DjState, ending: Ending): void {
+  s.ending = ending;
+  s.pauseNext = false; // the next look decides again
+}
+
+/** The songs still to come, with their lengths, for the app's picture of the trip. */
+export function songsLeft(s: DjState) {
+  const next = s.next ?? s.added[0] ?? null;
+  return {
+    nextMs: next?.duration_ms ?? null,
+    favouritesLeft: s.plan.last
+      .filter((song) => !s.played.includes(song.uri) && song.uri !== next?.uri)
+      .map(({ name, duration_ms }) => ({ name, ms: duration_ms })),
+  };
+}
+
 /** Takes added songs off the waiting list once Spotify has got to them. */
 function noteAddedPlaying(s: DjState, uri: string) {
   if (s.added.length === 0 || s.current?.uri === uri) return; // still the same song

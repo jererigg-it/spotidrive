@@ -5,13 +5,15 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true
     },
     "android": {
       "package": "com.jererigg.spotidrive",
-      "permissions": ["android.permission.POST_NOTIFICATIONS"],
+      "permissions": [
+        "android.permission.POST_NOTIFICATIONS"
+      ],
       "scheme": "spotidrive-login",
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
@@ -46,6 +48,21 @@
         {
           "isAndroidForegroundServiceEnabled": true,
           "androidForegroundServiceIcon": "./assets/android-icon-monochrome.png"
+        }
+      ],
+      [
+        "expo-font",
+        {
+          "fonts": [
+            "./node_modules/@expo-google-fonts/lexend/400Regular/Lexend_400Regular.ttf",
+            "./node_modules/@expo-google-fonts/lexend/600SemiBold/Lexend_600SemiBold.ttf",
+            "./node_modules/@expo-google-fonts/lexend/800ExtraBold/Lexend_800ExtraBold.ttf",
+            "./node_modules/@expo-google-fonts/archivo/400Regular/Archivo_400Regular.ttf",
+            "./node_modules/@expo-google-fonts/archivo/600SemiBold/Archivo_600SemiBold.ttf",
+            "./node_modules/@expo-google-fonts/archivo/800ExtraBold/Archivo_800ExtraBold.ttf",
+            "./node_modules/@expo-google-fonts/kalam/700Bold/Kalam_700Bold.ttf",
+            "./assets/fonts/ArchivoExpanded-Black.ttf"
+          ]
         }
       ]
     ],

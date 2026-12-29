@@ -2,11 +2,12 @@
 // on Spotify's page and comes back through spotify-login.tsx.
 import { useState } from "react";
 import { Linking } from "react-native";
-import { Button, Note, Section } from "@/components/ui";
+import { SheetScreen } from "@/components/Layout";
+import { Button, Note } from "@/components/ui";
 import { errorText, spotify } from "@/lib/api";
 import { useSettings } from "@/lib/settings";
 
-export function ConnectSpotify() {
+export function ConnectSpotify({ offline }: { offline: string | null }) {
   const { baseUrl } = useSettings();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -21,12 +22,11 @@ export function ConnectSpotify() {
   }
 
   return (
-    <Section title="First, connect Spotify">
-      <Note>
-        Your music plays in Spotify, and this app queues the songs for you. You need Spotify Premium.
-      </Note>
+    <SheetScreen title="First, connect Spotify" lines={2} settings>
+      {offline && <Note>Not up to date: {offline}</Note>}
+      <Note>Your music plays in Spotify, and this app queues the songs for you. You need Spotify Premium.</Note>
       <Button title="Connect Spotify" onPress={connect} busy={busy} />
       {problem && <Note>Couldn&apos;t start: {problem}</Note>}
-    </Section>
+    </SheetScreen>
   );
 }

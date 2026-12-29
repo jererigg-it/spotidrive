@@ -259,6 +259,9 @@ export type DriveMusicStatus = {
   playlist?: string;
   note?: string;
   next?: string | null;
+  /** For the picture of the trip. Missing from servers older than 29 Dec 2026. */
+  nextMs?: number | null;
+  favouritesLeft?: { name: string; ms: number }[];
   songsQueued?: number;
   favourites?: number;
   lastError?: string | null;
@@ -277,14 +280,16 @@ export const drive = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(choice),
     }),
-  setEnding: (base: string, ending: DriveEnding) =>
+  /** Remembered for next time, unless it's just for this trip. */
+  setEnding: (base: string, ending: DriveEnding, justThisTrip = false) =>
     request<DriveMusicStatus>(base, "/drive/api/music", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ending }),
+      body: JSON.stringify({ ending, justThisTrip }),
     }),
+  /** Also pauses Spotify. `paused` is false if it wouldn't. */
   stopMusic: (base: string) =>
-    request<DriveMusicStatus>(base, "/drive/api/music", { method: "DELETE" }),
+    request<DriveMusicStatus & { paused?: boolean }>(base, "/drive/api/music", { method: "DELETE" }),
 };
 
 /** The backend's own message for a failed call, or the best we can say. */
@@ -305,14 +310,4 @@ export function spotifyWebUrl(uri: string) {
   // spotify:track:<id> / spotify:playlist:<id> -> https://open.spotify.com/track/<id>
   const [, type, id] = uri.split(":");
   return `https://open.spotify.com/${type}/${id}`;
-}
-
-export function formatSeconds(s: number | undefined | null) {
-  if (s == null) return "–";
-  const sign = s < 0 ? "-" : "";
-  const abs = Math.abs(Math.round(s));
-  const h = Math.floor(abs / 3600);
-  const m = Math.floor((abs % 3600) / 60);
-  const sec = abs % 60;
-  return h > 0 ? `${sign}${h}h ${m}m` : `${sign}${m}m ${sec}s`;
 }

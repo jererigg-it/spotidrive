@@ -3,11 +3,12 @@
 // POST   { playlistId, name, mode, start, picks, favourites } -> start (or switch).
 //        mode is "shuffle", "order" (from the song `start`) or "pick" (`picks`);
 //        songs are given as Spotify uris
-// PATCH  { ending } -> choose what happens on arrival
-// DELETE -> stop queueing. Songs already in Spotify's queue stay there.
+// PATCH  { ending, justThisTrip } -> choose what happens on arrival. It's remembered
+//        for next time, unless it's just for this trip
+// DELETE -> stop, and pause Spotify. Songs already in Spotify's queue stay there.
 import { NextResponse } from "next/server";
 import { withUser } from "@/app/account/util/withUser";
-import { currentDrive, djStatus, setDjEnding, startDj, stopDj } from "@/app/drive/util/dj";
+import { currentDrive, djStatus, setDjEnding, startDj, stopMusic } from "@/app/drive/util/dj";
 import { isEnding, readEnding, saveEnding } from "@/app/drive/util/endingChoice";
 import { makePlan } from "@/app/drive/util/plan";
 import { isSpotifyId, playlistTracks } from "@/app/spotify/util/playlistTracks";
@@ -15,7 +16,8 @@ import { RefreshToken } from "@/app/spotify/util/refresher";
 import { problem } from "@/app/spotify/util/respond";
 
 async function status(userId: string, code = 200) {
-  return NextResponse.json({ ...djStatus(userId), ending: await readEnding(userId) }, { status: code });
+  // While it's running, the trip's own ending counts, not the remembered one.
+  return NextResponse.json({ ending: await readEnding(userId), ...djStatus(userId) }, { status: code });
 }
 
 export const GET = withUser((user) => status(user.id));
@@ -58,12 +60,12 @@ export const PATCH = withUser(async (user, request) => {
   const body = await request.json().catch(() => null);
   const ending = body?.ending;
   if (!isEnding(ending)) return problem("bad_input", "Unknown ending");
-  await saveEnding(user.id, ending);
+  if (body.justThisTrip !== true) await saveEnding(user.id, ending);
   setDjEnding(user.id, ending); // takes effect at once, even mid-drive
   return status(user.id);
 });
 
 export const DELETE = withUser(async (user) => {
-  stopDj(user.id);
-  return status(user.id);
+  const paused = await stopMusic(user.id);
+  return NextResponse.json({ ending: await readEnding(user.id), ...djStatus(user.id), paused });
 });

@@ -1,14 +1,14 @@
 import { Image, View } from "react-native";
-import { colors } from "@/components/ui";
+import { useTheme } from "@/theme/theme";
 
-/** Cover art from Spotify, or a plain square without one. */
-export function Cover({ uri }: { uri: string | null }) {
+/** Cover art from Spotify, or a plain square without one. Never cropped, and its corners stay nearly square, as Spotify asks. */
+export function Cover({ uri, size = 60 }: { uri: string | null; size?: number }) {
+  const { colors } = useTheme();
+  const shape = { width: size, height: size, borderRadius: 4 };
   return uri ? (
     // "resize" loads the picture at the size it's shown, not its full size.
-    <Image source={{ uri }} style={size} resizeMethod="resize" />
+    <Image source={{ uri }} style={shape} resizeMode="contain" resizeMethod="resize" />
   ) : (
-    <View style={[size, { backgroundColor: colors.border }]} />
+    <View style={[shape, { backgroundColor: colors.line }]} />
   );
 }
-
-const size = { width: 44, height: 44, borderRadius: 4 } as const;

@@ -3,12 +3,15 @@
 // The code goes straight to the server, which finishes the login.
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, ScrollView } from "react-native";
-import { Button, Note, Section, colors, styles } from "@/components/ui";
+import { ActivityIndicator } from "react-native";
+import { SheetScreen } from "@/components/Layout";
+import { Button, Note } from "@/components/ui";
 import { errorText, spotify } from "@/lib/api";
 import { useSettings } from "@/lib/settings";
+import { useTheme } from "@/theme/theme";
 
 export default function SpotifyLoginScreen() {
+  const { colors } = useTheme();
   const { baseUrl, setSpotifyConnected } = useSettings();
   const { code, state, error } = useLocalSearchParams<{ code?: string; state?: string; error?: string }>();
   const [problem, setProblem] = useState<string | null>(null);
@@ -32,11 +35,9 @@ export default function SpotifyLoginScreen() {
   }, [baseUrl, code, state, error]);
 
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.scroll}>
-      <Section title="Connecting Spotify">
-        {problem ? <Note>{problem}</Note> : <ActivityIndicator color={colors.accent} />}
-        {problem && <Button title="Back" onPress={() => router.dismissTo("/")} />}
-      </Section>
-    </ScrollView>
+    <SheetScreen title="Connecting Spotify">
+      {problem ? <Note>{problem}</Note> : <ActivityIndicator size="large" color={colors.chosen} />}
+      {problem && <Button title="Back" onPress={() => router.dismissTo("/")} />}
+    </SheetScreen>
   );
 }

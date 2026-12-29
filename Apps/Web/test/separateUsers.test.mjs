@@ -211,3 +211,37 @@ test("removing a user deletes their logins, trips and drive logs, and nobody els
   assert.ok(await trips.readRecord(uuid(n * 10 + 1)));
   assert.equal(existsSync(logs(ben)), true);
 });
+
+// ---- Stopping -----------------------------------------------------------------
+
+test("Stop music pauses that user's Spotify and nobody else's", async () => {
+  await tokens.saveTokens(ann, login("ann"));
+  await tokens.saveTokens(ben, login("ben"));
+  const calls = [];
+  let reply = () => new Response(null, { status: 204 });
+  globalThis.fetch = async (url, init) => {
+    calls.push([init.headers.Authorization, init.method, new URL(url).pathname]);
+    return reply();
+  };
+  for (const id of [ann, ben]) dj.startDj(id, "list", [], { first: [], last: [] }, "arrive");
+  assert.equal(await dj.stopMusic(ann), true);
+  assert.deepEqual(calls.filter(([, method]) => method === "PUT"), [["Bearer ann-access", "PUT", "/v1/me/player/pause"]]);
+  assert.equal(dj.djStatus(ann).active, false);
+  assert.equal(dj.djStatus(ben).active, true);
+
+  // Spotify refuses if it's already paused, or closed. It's quiet either way.
+  for (const status of [403, 404]) {
+    reply = () => Response.json({ error: { message: "no" } }, { status });
+    assert.equal(await dj.stopMusic(ann), true, String(status));
+  }
+  reply = () => Response.json({ error: { message: "broken" } }, { status: 502 });
+  assert.equal(await dj.stopMusic(ann), false);
+});
+
+test("changing the ending for this trip only leaves the remembered one alone", async () => {
+  await endings.saveEnding(ann, "arrive");
+  dj.startDj(ann, "list", [], { first: [], last: [] }, "arrive");
+  dj.setDjEnding(ann, "continue");
+  assert.equal(dj.djStatus(ann).ending, "continue");
+  assert.equal(await endings.readEnding(ann), "arrive");
+});

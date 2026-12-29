@@ -1,16 +1,17 @@
 // "Add a song", opened while the music is running: search Spotify and put a song
 // in the queue. The server tells the DJ, which plans the rest of the trip around it.
 import { useState } from "react";
-import { Keyboard, Linking, Pressable, ScrollView, Text, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Keyboard, Linking, Pressable, Text, View } from "react-native";
 import { Cover } from "@/components/Cover";
-import { Button, Field, Note, Section, colors, styles } from "@/components/ui";
-import { errorText, formatSeconds, spotify, spotifyWebUrl, type ApiResult, type Track } from "@/lib/api";
+import { SheetScreen } from "@/components/Layout";
+import { Button, Field, Note, Title, useStyles } from "@/components/ui";
+import { errorText, spotify, spotifyWebUrl, type ApiResult, type Track } from "@/lib/api";
+import { songLength } from "@/lib/minutes";
 import { useSettings } from "@/lib/settings";
+import { useTheme } from "@/theme/theme";
 
 export default function AddSongScreen() {
   const { baseUrl } = useSettings();
-  const insets = useSafeAreaInsets();
   const [track, setTrack] = useState("");
   const [artist, setArtist] = useState("");
   const [search, setSearch] = useState<ApiResult<Track[]> | null>(null);
@@ -42,31 +43,24 @@ export default function AddSongScreen() {
   }
 
   return (
-    <ScrollView
-      style={styles.screen}
-      contentContainerStyle={[styles.scroll, { paddingBottom: 24 + insets.bottom }]}
-      // Without this, the first tap after typing only closes the keyboard.
-      keyboardShouldPersistTaps="handled"
-    >
-      <Section>
-        <Field label="Song" value={track} onChangeText={setTrack} autoCapitalize="words" />
-        <Field
-          label="Artist"
-          value={artist}
-          onChangeText={setArtist}
-          autoCapitalize="words"
-          returnKeyType="search"
-          onSubmitEditing={find}
-        />
-        <Button title="Search" onPress={find} busy={searching} disabled={!ready} />
-        <Note>It plays after any song that&apos;s already queued. The rest of your trip is planned around it.</Note>
-      </Section>
+    <SheetScreen title="Add a song" back>
+      <Field label="Song" value={track} onChangeText={setTrack} autoCapitalize="words" />
+      <Field
+        label="Artist"
+        value={artist}
+        onChangeText={setArtist}
+        autoCapitalize="words"
+        returnKeyType="search"
+        onSubmitEditing={find}
+      />
+      <Button title="Search" onPress={find} busy={searching} disabled={!ready} />
 
       {problem && <Note>{problem}</Note>}
       {search && !search.ok && <Note>Couldn&apos;t search: {errorText(search)}</Note>}
       {search?.ok && hits.length === 0 && <Note>Nothing found. Check the spelling.</Note>}
       {hits.length > 0 && (
-        <Section title="Results">
+        <>
+          <Title>Results</Title>
           {hits.map((song) => (
             <SongRow
               key={song.uri}
@@ -76,10 +70,12 @@ export default function AddSongScreen() {
               locked={adding !== null}
             />
           ))}
-          <Note>Song details and cover art are provided by Spotify.</Note>
-        </Section>
+          <Note>Song details and covers are provided by Spotify.</Note>
+        </>
       )}
-    </ScrollView>
+      <View style={{ flex: 1 }} />
+      <Note>It plays after any song that&apos;s already queued. The rest of your trip is planned around it.</Note>
+    </SheetScreen>
   );
 }
 
@@ -93,6 +89,9 @@ type RowProps = {
 
 /** Cover and name (tap to open in Spotify), and a button to add it. */
 function SongRow({ song, onAdd, state, locked }: RowProps) {
+  const styles = useStyles();
+  const { colors, radius, fonts } = useTheme();
+  const added = state === "added";
   return (
     <View style={styles.listRow}>
       <Pressable
@@ -102,29 +101,32 @@ function SongRow({ song, onAdd, state, locked }: RowProps) {
       >
         <Cover uri={song.img} />
         <View style={{ flex: 1 }}>
-          <Text style={{ color: colors.text, fontWeight: "500" }} numberOfLines={1}>
+          <Text style={styles.songName} numberOfLines={1}>
             {song.name}
           </Text>
-          <Text style={styles.note} numberOfLines={1}>
-            {song.artist} · {formatSeconds(song.duration_ms / 1000)}
+          <Text style={[styles.songLine, { fontSize: 15 }]} numberOfLines={1}>
+            {song.artist}, {songLength(song.duration_ms)}
           </Text>
         </View>
       </Pressable>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`Add ${song.name}`}
+        accessibilityLabel={added ? `Added ${song.name}` : `Add ${song.name}`}
         onPress={onAdd}
-        disabled={locked || state === "added"}
+        disabled={locked || added}
         style={({ pressed }) => ({
-          minWidth: 64,
+          minWidth: 76,
           minHeight: 48,
+          paddingHorizontal: 8,
           alignItems: "center",
           justifyContent: "center",
-          opacity: pressed || (locked && state === null) ? 0.4 : 1,
+          borderRadius: radius.small,
+          backgroundColor: added ? undefined : colors.chosen,
+          opacity: pressed || (locked && state === null) ? 0.5 : 1,
         })}
       >
-        <Text style={{ color: state === "added" ? colors.ok : colors.accent, fontWeight: "600" }}>
-          {state === "added" ? "✓ Added" : state === "adding" ? "Adding…" : "+ Add"}
+        <Text style={{ color: added ? colors.added : colors.chosenText, fontFamily: fonts.bold, fontSize: 16 }}>
+          {added ? "Added" : state === "adding" ? "Adding…" : "Add"}
         </Text>
       </Pressable>
     </View>
