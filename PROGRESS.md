@@ -4,7 +4,7 @@ _Last updated 29 Dec 2026 (session 14). For the next Claude Code session._
 
 ## Where things stand (29 Dec 2026)
 - **Fitting songs to a real drive works; stopping on arrival didn't.** On the first drive our last song ended 22 s before Maps registered the arrival, but Spotify then played on and was never paused. Fixed on 29 Dec and tested in simulated drives only (Session 14).
-- **What's running:** the live server is on the spare Windows 11 PC, with the latest `dev-main` code (29 Dec, including "Still playing on arrival"). The A52s has the matching app. The S23 still has the one from `35630355`, whose "doesn't fit" labels follow the old rule. `main` is behind `dev-main`.
+- **What's running:** the live server is on the spare Windows 11 PC, with the latest `dev-main` code (29 Dec, including "Still playing on arrival"). The S23 and the A52s have the matching app. `main` is behind `dev-main`.
 - **The app:** one trip screen that shows one step at a time: where to, music, what happens on arrival, then the trip. Settings is a button at the top right. "Add a song" is on the driving screen.
 - **Tests:** 153 server tests, run with `npm run test:google` from `Apps/Web`. They include the app's own rule for which step to show.
 
