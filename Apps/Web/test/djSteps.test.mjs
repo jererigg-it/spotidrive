@@ -165,7 +165,7 @@ test("log: a last song that was paused doesn't count", async () => {
   while (w.now < sec(1790)) w.advance((await step(state, w.deps)).waitMs);
   w.paused = true;
   w.now = sec(1801);
-  assert.ok("stop" in (await step(state, w.deps)));
+  await run(w, state);
   assert.equal(endingOf(state).cutShort, true);
 });
 
@@ -370,10 +370,11 @@ test("added songs: they play, and the drive still ends on time", async () => {
 });
 
 test("added songs: ending on one counts as our music ending", async () => {
-  const { w, state } = await drivenWithAdded(1, { driveSecs: 480 });
+  // It starts 250-390 s in, whichever song was picked, so it's always the one on at 440 s.
+  const { w, state } = await drivenWithAdded(1, { driveSecs: 440 });
   const mine = w.log.find((e) => e.uri === "mine0");
   assert.equal(w.log.at(-1).uri, "mine0");
-  assert.equal(endingOf(state).lateMs, mine.at + sec(210) - sec(480));
+  assert.equal(endingOf(state).lateMs, mine.at + sec(210) - sec(440));
 });
 
 test("added songs: one that was skipped past doesn't hold up the DJ", async () => {
@@ -405,4 +406,68 @@ test("added songs: known even if Spotify plays them under another id", async () 
   await step(s, w.deps);
   assert.deepEqual(s.added, []);
   assert.ok(s.current.ours);
+});
+
+// ---- Making sure it really stops ----------------------------------------------
+
+/** Spotify says nothing is playing for `secs` once our last song is over. */
+async function drivenWithSilence(secs, ending, { really = false } = {}) {
+  const w = world({ driveSecs: 1800, readings: [[0, 1770]] }); // our music ends before arriving
+  const asReported = w.deps.playing;
+  let from = null;
+  w.deps.playing = async () => {
+    const p = await asReported();
+    if (w.now > sec(600) && p.song.uri.startsWith("own")) from ??= w.now;
+    if (from === null || w.now - from >= sec(secs)) return p;
+    if (really) w.paused = true;
+    return null;
+  };
+  const { state, reason } = await run(w, newState(pool, undefined, ending));
+  assert.equal(reason, "You've arrived");
+  assert.ok(from !== null && from < sec(1800), "there was no silence before arriving");
+  return { w, state };
+}
+
+test("arriving during a false silence: Spotify still gets paused", async () => {
+  // First real drive: Spotify said nothing was playing, then played on for good.
+  for (const secs of [15, 45, 90]) {
+    const { w } = await drivenWithSilence(secs, "arrive");
+    assert.ok(w.pausedAt > sec(1800), `${secs} s of silence: never paused`);
+    assert.ok(w.pausedAt - w.log.at(-1).at > sec(190), "cut the song off");
+  }
+});
+
+test("arriving when the music really has stopped: gives up after two minutes", async () => {
+  const { w } = await drivenWithSilence(Infinity, "arrive", { really: true });
+  assert.equal(w.pausedAt, undefined);
+  assert.ok(w.now >= sec(1920) && w.now <= sec(1950), `stopped at ${w.now / 1000 - 1800} s`);
+});
+
+test("arriving in silence with 'continue': nothing to stop, so it's done", async () => {
+  const { w } = await drivenWithSilence(Infinity, "continue");
+  assert.ok(w.now <= sec(1830));
+  assert.equal(w.paused, false);
+});
+
+test("log: a silence is written once, and again when it ends", async () => {
+  const { w } = await drivenWithSilence(45, "arrive");
+  const silent = w.events.filter((e) => e.kind === "not playing");
+  const back = w.events.filter((e) => e.kind === "playing again");
+  assert.deepEqual(silent.map((e) => e.reported), ["nothing"]);
+  assert.equal(back.length, 1);
+  assert.ok(back[0].afterMs >= sec(45) && back[0].afterMs <= sec(70), `${back[0].afterMs}`);
+});
+
+test("a new trip right after arriving in silence doesn't inherit the old music", async () => {
+  const w = world({ driveSecs: 1800 });
+  const s = newState(pool);
+  while (w.now < sec(1790)) w.advance((await step(s, w.deps)).waitMs);
+  w.paused = true;
+  w.now = sec(1801);
+  assert.ok("waitMs" in (await step(s, w.deps)), "gave up at once");
+  const queued = w.queue.length;
+  w.paused = false;
+  w.deps.drive = async () => ({ arrived: false, remainingMs: sec(900), tripId: "new" });
+  assert.deepEqual(await step(s, w.deps), { stop: "You've arrived" });
+  assert.equal(w.queue.length, queued);
 });

@@ -1,6 +1,27 @@
 # Spotidrive: Google Navigation Connect progress / handoff
 
-_Last updated 23 Nov 2026 (end of session 1). For the next Claude Code session._
+_Last updated 29 Dec 2026 (session 14). For the next Claude Code session._
+
+## Where things stand (29 Dec 2026)
+- **Fitting songs to a real drive works; stopping on arrival didn't.** On the first drive our last song ended 22 s before Maps registered the arrival, but Spotify then played on and was never paused. Fixed on 29 Dec and tested in simulated drives only (Session 14).
+- **What's running:** the live server is on the spare Windows 11 PC, with the latest `dev-main` code (29 Dec, including the arrival fix). The S23 and the A52s have the app from `35630355`, which is still current. `main` is behind `dev-main`.
+- **The app:** one trip screen that shows one step at a time: where to, music, what happens on arrival, then the trip. Settings is a button at the top right. "Add a song" is on the driving screen.
+- **Tests:** 143 server tests, run with `npm run test:google` from `Apps/Web`. They include the app's own rule for which step to show.
+
+**Not tried for real yet**
+- The music stopping after arriving, since the fix.
+- A whole drive with the new layout.
+- "Add a song" while music is playing. The search and adding a song work on the S23; the DJ planning around it is only simulated.
+- Favourites, and the "Keep the music going" ending, on a drive.
+- Following a real walk, bike ride, bus or train.
+
+**Known gaps**
+- If Maps is already navigating, it ignores a new trip. The app says so in a note, but can't detect it.
+- If Android closes the app before navigation starts, the link to Maps is lost and the place has to be entered again.
+- Songs queued from Spotify itself aren't noticed by the DJ.
+- The "can't reach the server" message mentions Tailscale, which testers won't have.
+
+**Next:** Jerry wants more polish before inviting beta testers. Session 12 has the list for testers. `NEXT_SESSION.md` is from 4 Dec and out of date.
 
 ## Read first
 - **`HANDOFF_GOOGLE.md`** (repo root) is the original brief. Its working rules still apply:
@@ -15,7 +36,7 @@ _Last updated 23 Nov 2026 (end of session 1). For the next Claude Code session._
 ## Objective
 Start a drive from the Android app and open Google Maps with a Navigation Connect trip. Record the initial ETA as an immutable baseline plus every later estimate. Expose the latest remaining time as the Spotify playlist budget.
 
-## Current blocker: app registration
+## App registration (solved: approved 23 Nov, kept for reference)
 `POST /google/api/trip` authenticates fine but Google returns:
 
 > 403 PERMISSION_DENIED: "ANDROID app com.jererigg.spotidrive is not registered for NavConnect. Visit https://console.cloud.google.com/google/maps-apis/credentials"
@@ -297,10 +318,18 @@ Backend + Metro on the PC, A52 on Tailscale over mobile data.
 - **Opening Maps twice (28 Dec):** `expo-intent-launcher` could miss Maps' reply and then refuse every later launch until the app restarted, so trips were created but Maps never opened. Replaced with our own small module, `Apps/Android/modules/open-maps`, which doesn't wait for a reply and always opens Google Maps.
 - **Sharing from Maps (28 Dec):** the place page and the directions page (before Start) both work. "Share trip progress" can't, because its text never says where you're going, so the server now answers "share the place instead". That check only knows the English text.
 - **One trip at a time in Maps (28 Dec):** if Maps is already navigating, it comes to the front but ignores a new trip and keeps the old route. End the old navigation first. The app doesn't warn about this yet.
-- **Checked on both phones (28 Dec):** Maps opened four times in a row, and the trip-progress message appeared. On the S23, a very short drive now starts in driving mode and its time reaches the server. **Not yet tested:** starting music, the early first song, and skipping, on a real trip.
-- **First real drive (28 Dec):** it worked. Four songs queued, no errors, and the music ended 22 s before Maps registered the arrival. Maps had expected the arrival about a minute early until the end, so one drive isn't a reason to change the timing.
+- **Checked on both phones (28 Dec):** Maps opened four times in a row, and the trip-progress message appeared. On the S23, a very short drive now starts in driving mode and its time reaches the server. Starting music and the early first song then worked on the first real drive (Session 14).
+
+## Session 14 (28–29 Dec): first real drive, and a clearer app
+- **First real drive (28 Dec):** four songs queued, no errors, and our last song ended 22 s before Maps registered the arrival. Maps had expected the arrival about a minute early until the end, so one drive isn't a reason to change the timing.
+- **The music didn't stop on that drive (Jerry, 29 Dec):** with the `arrive` ending, Spotify went on to the playlist from its start. The log has no "paused" line: at the first check after arriving, Spotify reported that nothing was playing, and `step` in `djSteps.ts` then finishes for good. A simulated drive with a long enough false "not playing" does the same. Why Spotify reported that isn't known, as those checks weren't logged.
+  - **Fix:** after arriving in silence, the DJ keeps checking for two minutes (`MAKE_SURE_MS`). If music plays, it lets that song finish, then pauses. The catch: something the user starts themselves in that time also stops after one song. A new trip in that time ends the old session.
+  - **New log lines:** "not playing" (nothing, or paused) and "playing again", to show what Spotify reports on the next drive.
+  - **Checked:** in 2,000 random simulated drives, 70% with a false silence around arriving, the old rules left the music playing in 1,070 and the new ones in none.
+  - **Still so:** if our last song ends before arriving, one whole song from the top of the playlist is heard before the pause.
 - **One step at a time (28 Dec, Jerry approved from a mockup):** the app is now one trip screen that shows only the current step: where to, music, what happens on arrival, then the trip. Design: `docs/superpowers/specs/2026-12-28-step-by-step-trip-design.md`. `lib/tripStep.ts` works out the step from the server's answers. The Spotify tab, `MusicStep.tsx` and the bottom tabs are gone: Settings opens from a button at the top right.
 - **"Add a song" (29 Dec, Jerry):** search and queue moved to its own screen, `app/add-song.tsx`, opened while the music is running. The DJ used to queue its own song on top of an added one, which made the music run minutes late and left songs in the queue. `/spotify/api/queue` now tells it (`songAdded` in `dj.ts`), and it queues nothing until the added song is playing. Songs added in Spotify itself still aren't seen.
+- **Checked (29 Dec):** the new screens on an emulator with a pretend server, including losing the server, restarting mid-trip, sharing a place and a walk. Then on the S23 with real Spotify: starting the music, searching and adding a song, with playback paused.
 - **Two endings (28 Dec, Jerry):** `arrive` ("Finish the song, then stop", the default) and `continue` ("Keep the music going"), asked just before the music starts. `pause` and `arrive-quick` are deleted; a saved one becomes `arrive`.
 
 ## Decisions (confirmed by Jerry, 23 Nov)
@@ -338,7 +367,9 @@ Backend + Metro on the PC, A52 on Tailscale over mobile data.
   - POST was 401 before the ADC login and is now 403 (not registered).
 - **Expo app:** scaffolded with `create-expo-app` (SDK 58, `blank-typescript`) into `Apps/Android`, keeping Jerry's `test.txt`. **Not customised and `npm install` not run yet.**
 
-## Next steps (in order)
+## Next steps from session 1 (all done, kept for reference)
+_The current ones are in "Where things stand" at the top._
+
 1. Help Jerry with the registration form (see blocker above). Work out the SHA-1 first if needed.
 2. Expo app (can be done while waiting for approval):
    - set `expo.android.package = "com.jererigg.spotidrive"` in `app.json`

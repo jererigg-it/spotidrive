@@ -18,6 +18,11 @@ const NEARLY_THERE_WAIT_MS = 15_000;
 const PAUSE_EARLY_MS = 500;
 /** The same when songs overlap, as the overlap varies by up to a second. */
 const PAUSE_EARLY_OVERLAP_MS = 1_500;
+/**
+ * After arriving in silence, keep looking this long before believing it. On the
+ * first real drive Spotify said nothing was playing, then played on for good.
+ */
+const MAKE_SURE_MS = 120_000;
 /** Spotify's crossfade goes up to 12 s. Anything bigger was a skip. */
 const MAX_OVERLAP_MS = 13_500;
 
@@ -62,7 +67,10 @@ export type LogEvent =
     }
   | { kind: "nothing fits"; driveLeftMs: number | null; songLeftMs: number }
   | { kind: "arrived"; arrivedAt: number; tripId?: string }
-  | { kind: "paused"; duringOurs: boolean; arrived: boolean };
+  | { kind: "paused"; duringOurs: boolean; arrived: boolean }
+  /** Spotify had nothing at all, or a song that was paused. */
+  | { kind: "not playing"; reported: "nothing" | "paused"; arrived: boolean }
+  | { kind: "playing again"; afterMs: number };
 
 export type DjSong = Song & { name: string };
 
@@ -102,6 +110,10 @@ export type DjState = {
   /** The latest of our songs: when it ended (or will), and if it was cut short. */
   lastOurs: { endsAt: number; cutShort: boolean } | null;
   arrivedAt: number | null;
+  /** Since when Spotify has said that nothing is playing. */
+  silentSince: number | null;
+  /** Arrived: when to stop checking that the music has really stopped. */
+  watchUntil: number | null;
   saidNothingFits: boolean;
   /** One line for the app's screen. */
   note: string;
@@ -133,6 +145,8 @@ export function newState(
     current: null,
     lastOurs: null,
     arrivedAt: null,
+    silentSince: null,
+    watchUntil: null,
     saidNothingFits: false,
     note: "Starting…",
   };
@@ -265,20 +279,36 @@ export async function step(
   if (!drive) return { stop: "The trip has ended" };
   s.remainingMs = drive.remainingMs;
   if (!drive.arrived) {
+    // A new trip gets its own music, not the rest of the last one's.
+    if (s.watchUntil !== null && s.silentSince !== null) return { stop: "You've arrived" };
     s.arrivedAt = null; // a newer trip may have taken over
+    s.watchUntil = null;
   } else if (s.arrivedAt === null) {
     s.arrivedAt = drive.arrivedAt ?? d.now();
+    s.watchUntil = d.now() + MAKE_SURE_MS;
     d.log({ kind: "arrived", arrivedAt: s.arrivedAt, tripId: drive.tripId });
   }
 
   const playing = await d.playing();
   if (!playing?.isPlaying) {
+    if (s.silentSince === null) {
+      s.silentSince = d.now();
+      const reported = playing?.song ? "paused" : "nothing";
+      d.log({ kind: "not playing", reported, arrived: drive.arrived });
+    }
     if (drive.arrived) {
       noteCutShort(s, d.now());
-      return { stop: "You've arrived" };
+      const watchMs = (s.watchUntil ?? 0) - d.now();
+      if (s.ending === "continue" || watchMs <= 0) return { stop: "You've arrived" };
+      s.note = "Arrived: making sure the music has stopped";
+      return { waitMs: Math.min(NEARLY_THERE_WAIT_MS, watchMs) };
     }
     s.note = "Waiting: press play in Spotify";
     return { waitMs: NEARLY_THERE_WAIT_MS };
+  }
+  if (s.silentSince !== null) {
+    d.log({ kind: "playing again", afterMs: d.now() - s.silentSince });
+    s.silentSince = null;
   }
   if (!playing.song) {
     s.note = "Waiting for the next song";
