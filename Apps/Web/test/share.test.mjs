@@ -1,6 +1,7 @@
 // Run with: npm run test:google
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import "../scripts/ts-paths.mjs";
 import {
   destinationFromUrl,
   formatLatLng,
@@ -79,6 +80,14 @@ test("unknown hosts are ignored", () => {
 
 test("plain coordinates as text", () => {
   assert.equal(parseShared("51.0447, -114.0719").destination, "51.0447,-114.0719");
+});
+
+// What Maps really sends when you share while navigating (28 Dec 2026).
+const PROGRESS = "I’m on my way. See my trip progress and arrival time on Maps: https://maps.app.goo.gl/AbC123";
+
+test("trip progress has no destination: says to share the place instead", async () => {
+  const { ShareError, resolveShared } = await import("../src/app/google/util/shareResolve.ts");
+  await assert.rejects(resolveShared(PROGRESS), (e) => e instanceof ShareError && /share the place instead/i.test(e.message));
 });
 
 test("nothing usable", () => {

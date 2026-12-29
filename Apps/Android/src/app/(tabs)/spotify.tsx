@@ -18,8 +18,6 @@ import {
 } from "@/lib/api";
 import { useSettings, useSpotifyCheck } from "@/lib/settings";
 
-// With more than this, a box to find one by name is worth the space.
-const MANY_PLAYLISTS = 8;
 // How long the "Added to queue" banner stays up.
 const TOAST_MS = 2500;
 
@@ -48,17 +46,11 @@ export default function SpotifyScreen() {
   }, [spotifyConnected]);
 
   async function loadPlaylists() {
-    await run("lists", async () => setLists(await spotify.playlists(baseUrl)));
+    await run("lists", async () => setLists(await spotify.playlists(baseUrl, filter.trim())));
   }
 
-  // Ready by the time they look, including straight after connecting. "Not known
-  // yet" counts as connected, so an unreachable server shows its error.
-  const disconnected = spotifyConnected === false;
-  useEffect(() => {
-    if (disconnected) return;
-    setLists(null);
-    void loadPlaylists();
-  }, [disconnected, baseUrl]);
+  // Playlists only load when asked for. Another server's list is no use here.
+  useEffect(() => setLists(null), [baseUrl]);
 
   async function run<T>(key: string, fn: () => Promise<T>) {
     setBusy(key);
@@ -103,8 +95,6 @@ export default function SpotifyScreen() {
 
   const hits = search?.ok && Array.isArray(search.body) ? search.body : [];
   const playlists = lists?.ok && Array.isArray(lists.body) ? lists.body : [];
-  const wanted = filter.trim().toLowerCase();
-  const shown = playlists.filter((p) => p.name.toLowerCase().includes(wanted));
 
   return (
     <View style={{ flex: 1 }}>
@@ -121,17 +111,23 @@ export default function SpotifyScreen() {
         </Section>
       ) : (
         <>
+        <Section title="Now playing">
+          <Button
+            title="What's playing?"
+            onPress={() => run("playing", async () => setPlaying(await spotify.playing(baseUrl)))}
+            busy={busy === "playing"}
+          />
+          <NowPlayingView result={playing} />
+        </Section>
+
         <Section title="Playlists">
-          {!lists && <Note>Loading your playlists…</Note>}
+          <Field label="Name contains (optional)" value={filter} onChangeText={setFilter} />
+          <Button title="Load playlists" onPress={loadPlaylists} busy={busy === "lists"} />
           {lists && !lists.ok && <Note>Couldn&apos;t load your playlists: {errorText(lists)}</Note>}
           {lists?.ok && !playlists.length && (
-            <Note>No playlists found. Only ones you made or share with others can be used.</Note>
+            <Note>No playlists match. Only ones you made or share with others can be used.</Note>
           )}
-          {playlists.length > MANY_PLAYLISTS && (
-            <Field label="Find a playlist" value={filter} onChangeText={setFilter} />
-          )}
-          {playlists.length > 0 && !shown.length && <Note>No playlists match.</Note>}
-          {shown.map((p) => (
+          {playlists.map((p) => (
             <Pressable
               key={p.id}
               accessibilityRole="button"
@@ -148,23 +144,6 @@ export default function SpotifyScreen() {
               <Text style={styles.note}>›</Text>
             </Pressable>
           ))}
-          {lists && (
-            <Button
-              title={lists.ok ? "Refresh playlists" : "Try again"}
-              onPress={loadPlaylists}
-              busy={busy === "lists"}
-              secondary
-            />
-          )}
-        </Section>
-
-        <Section title="Now playing">
-          <Button
-            title="What's playing?"
-            onPress={() => run("playing", async () => setPlaying(await spotify.playing(baseUrl)))}
-            busy={busy === "playing"}
-          />
-          <NowPlayingView result={playing} />
         </Section>
 
         <Section title="Search & queue">

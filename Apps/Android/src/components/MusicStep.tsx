@@ -57,13 +57,14 @@ export function MusicStep() {
   const status = result?.ok ? (result.body as DriveMusicStatus) : null;
 
   return (
-    <Section title="2 · Choose music">
+    <Section title="3 · Choose music">
       {result && !result.ok && <Note>Can&apos;t check the music: {errorText(result)}</Note>}
       {status?.result && <Note>{status.result}.</Note>}
       {status && !status.active && (
         <Note>
           {status.note ? `Last trip: ${status.note}. ` : ""}
-          Once your trip is created, pick a playlist, then press play in Spotify.
+          Once Maps is navigating, pick a playlist before you set off, then press play in
+          Spotify.
         </Note>
       )}
       {status && (

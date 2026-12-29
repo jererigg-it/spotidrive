@@ -321,3 +321,38 @@ test("log: measures the gap between songs, but not a skip", async () => {
   await step(s, w.deps);
   assert.equal(w.events.filter((e) => e.kind === "song").at(-1).gapMs, undefined);
 });
+
+const PICKED = { first: [pool[3], pool[7]], last: [] };
+
+test("the first song is queued at once, so an early skip lands on it", async () => {
+  const w = world({ driveSecs: 1800, firstSong: 200 });
+  const s = newState(pool, undefined, "arrive", PICKED);
+  await step(s, w.deps);
+  assert.deepEqual(w.queue.map((q) => q.uri), ["p3"]);
+  w.now += sec(20);
+  w.current = { ...w.queue.shift(), startedAt: w.now }; // skipped
+  await step(s, w.deps);
+  assert.ok(s.current.ours, "the skip didn't land on our song");
+  assert.equal(w.queue.length, 0, "only the first song is queued early");
+});
+
+test("the first song waits until there's a trip time to budget with", async () => {
+  const w = world({ driveSecs: 1800, firstSong: 300, readings: [[0, null], [45, 1755]] });
+  const s = newState(pool, undefined, "arrive", PICKED);
+  w.advance((await step(s, w.deps)).waitMs);
+  assert.equal(w.queue.length, 0);
+  while (w.queue.length === 0 && w.now < sec(250)) w.advance((await step(s, w.deps)).waitMs);
+  assert.ok(w.now <= sec(90), `queued after ${w.now / 1000} s`);
+  assert.deepEqual(w.queue.map((q) => q.uri), ["p3"]);
+});
+
+test("nothing fits at the start: decides again near the end of the song", async () => {
+  const w = world({ driveSecs: 1800, firstSong: 300, readings: [[0, 200], [100, 1700]] });
+  const s = newState(pool, undefined, "pause", PICKED);
+  w.advance((await step(s, w.deps)).waitMs);
+  assert.equal(w.queue.length, 0);
+  assert.equal(s.note, "Playing");
+  assert.ok(!w.events.some((e) => e.kind === "nothing fits"));
+  while (w.queue.length === 0 && w.now < sec(300)) w.advance((await step(s, w.deps)).waitMs);
+  assert.ok(w.now >= sec(255) && w.queue.length === 1);
+});

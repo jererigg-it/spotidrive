@@ -93,6 +93,8 @@ export type DjState = {
   /** The song that was playing when we queued one, so we queue once per song. */
   queuedDuring: { uri: string; leftMs: number } | null;
   next: DjSong | null;
+  /** Our first song is queued as soon as it can be, so an early skip lands on it. */
+  firstPending: boolean;
   songsQueued: number;
   remainingMs: number | null;
   pauseNext: boolean;
@@ -128,6 +130,7 @@ export function newState(
     // Starting again during the same song must not queue a second one.
     queuedDuring: before?.queuedDuring ?? null,
     next: null,
+    firstPending: true,
     songsQueued: 0,
     remainingMs: null,
     pauseNext: false,
@@ -318,12 +321,14 @@ export async function step(
     s.note = "Next song is queued";
     return { waitMs: Math.min(endMs + 1_500, longest) };
   }
-  if (endMs > LEAD_MS) {
+  const early = endMs > LEAD_MS;
+  const justWait = () => {
     s.note = "Playing";
     return { waitMs: Math.min(Math.max(1_000, endMs - LEAD_MS), longest) };
-  }
+  };
+  if (early && !s.firstPending) return justWait();
 
-  // The song is about to end: decide with the newest estimate there is.
+  // Time to choose a song: decide with the newest estimate there is.
   if (!nearlyThere) {
     drive = await d.drive(true);
     if (!drive) return { stop: "The trip has ended" };
@@ -332,9 +337,14 @@ export async function step(
   if (drive.arrived) return { waitMs: 0 };
   if (!stillWanted()) return { stop: "Stopped" };
 
+  // Queueing early is only worth it with a trip time to budget with.
+  if (early && drive.remainingMs === null) return justWait();
+  s.firstPending = false;
+
   // No estimate yet (Maps hasn't started): the end is nowhere near.
   const gapMs = drive.remainingMs === null ? Infinity : drive.remainingMs - endMs;
   const song = choose(s, d, gapMs, overlapMs);
+  if (!song && early) return justWait(); // the estimate may change by the end
   if (!song) {
     s.note = "This is the last song for this trip";
     if (!s.saidNothingFits) {

@@ -63,10 +63,10 @@ test("isTripId only accepts UUIDv4", () => {
 test("buildLaunchUrl matches Google's documented format", () => {
   assert.equal(
     buildLaunchUrl({ destination: "51.0447,-114.0719" }, "TOK"),
-    "https://www.google.com/maps/dir/?api=1&destination=51.0447%2C-114.0719&dir_action=navigate&action_token=TOK",
+    "https://www.google.com/maps/dir/?api=1&destination=51.0447%2C-114.0719&dir_action=navigate&travelmode=driving&action_token=TOK",
   );
   assert.equal(
     buildLaunchUrl({ placeId: "ChIJabc" }, "TOK"),
-    "https://www.google.com/maps/dir/?api=1&destination_place_id=ChIJabc&dir_action=navigate&action_token=TOK",
+    "https://www.google.com/maps/dir/?api=1&destination_place_id=ChIJabc&dir_action=navigate&travelmode=driving&action_token=TOK",
   );
 });

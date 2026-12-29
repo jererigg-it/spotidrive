@@ -1,4 +1,6 @@
-// Trip tab, in the order you'd do it: destination, music, Maps, then follow the trip.
+// Trip tab, in the order you'd do it: destination, Maps, music, then follow the trip.
+// Maps comes before music because it's what tells us how long a drive has left:
+// until it's navigating, there's no time to fit the songs to.
 import { useRef, useState } from "react";
 import { Keyboard, ScrollView, Switch, Text, View } from "react-native";
 import {
@@ -162,14 +164,12 @@ export default function DriveScreen() {
           <Note>
             ✓ Trip ready
             {created.destination?.destination ? `: ${created.destination.destination}` : ""}. Next,
-            choose your music.
+            start navigation in Maps, then come back to choose your music.
           </Note>
         )}
       </Section>
 
-      <MusicStep />
-
-      <Section title="3 · Open Google Maps">
+      <Section title="2 · Open Google Maps">
         {!followed && (
           <Note>
             If Maps asks to share your trip progress, accept. That&apos;s how {APP_NAME} knows how
@@ -185,6 +185,8 @@ export default function DriveScreen() {
         {superseded && <Note>A newer trip has replaced this one. Create a trip to go again.</Note>}
         {launchError && <Note>Couldn&apos;t open Maps: {launchError}</Note>}
       </Section>
+
+      <MusicStep />
 
       <Section title="4 · Your trip">
         {notSharing && (

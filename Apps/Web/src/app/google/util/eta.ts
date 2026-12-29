@@ -99,6 +99,8 @@ export function buildLaunchUrl(
   if ("placeId" in dest) p.set("destination_place_id", dest.placeId);
   else p.set("destination", dest.destination);
   p.set("dir_action", "navigate");
+  // Without this, Maps may walk to somewhere close, and only driving is supported.
+  p.set("travelmode", "driving");
   p.set("action_token", token);
   return `https://www.google.com/maps/dir/?${p.toString()}`;
 }

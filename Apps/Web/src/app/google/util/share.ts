@@ -149,6 +149,14 @@ export function parseShared(text: string): ShareParse {
   return { destination: null, shortLink: short, source: null };
 }
 
+/**
+ * True for Maps' "Share trip progress" text, which never says where the trip
+ * ends. English only: in other languages it's still mistaken for an address.
+ */
+export function isTripProgress(text: string): boolean {
+  return /\btrip progress\b[^\n]*https:\/\/maps\.app\.goo\.gl\//i.test(text);
+}
+
 /** Hosts we're willing to follow when resolving a short link (no open redirects / SSRF). */
 export function isAllowedRedirectHost(host: string): boolean {
   const h = host.toLowerCase();
