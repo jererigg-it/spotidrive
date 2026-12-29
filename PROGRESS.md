@@ -6,7 +6,7 @@ _Last updated 29 Dec 2026 (session 15). For the next Claude Code session._
 - **Fitting songs to a real drive works; stopping on arrival didn't.** On the first drive our last song ended 22 s before Maps registered the arrival, but Spotify then played on and was never paused. Fixed on 29 Dec and tested in simulated drives only (Session 14).
 - **What's running:** the live server is on the spare Windows 11 PC, with the same code as `dev-serious` (29 Dec). `dev-main` was merged into `main` on 29 Dec and deleted; **new work goes on `dev-serious`**.
 - **The app:** one trip screen that shows one step at a time: where to, music, what happens on arrival, then the trip. Settings is a button at the top right. "Add a song" is on the driving screen.
-- **Themes: Road and Tape are live** on the server and the S23 (Session 15), from `dev-serious`; not merged into `main` yet. **The A52s still has the old app**, which should keep working with the new server but hasn't been tried.
+- **Themes: Road and Tape are live** on the server and the S23 (Session 15), and merged into `main` on 29 Dec (pull requests 9 and 10). **The A52s still has the old app**, which should keep working with the new server but hasn't been tried.
 - **Tests:** 182, run with `npm run test:google` from `Apps/Web`. They include the app's own rule for which step to show.
 
 **Not tried for real yet**
