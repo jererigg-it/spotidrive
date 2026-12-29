@@ -9,6 +9,12 @@ import type { Plan, Song } from "./songPicker";
  * loading its own next song. The drive log's gapMs shows if this helps.
  */
 const LEAD_MS = 40_000;
+/**
+ * Maps can expect to arrive before we do. If our music has less than this left
+ * and we're still not there, assume at least this much more driving. Any sooner
+ * often leaves a song in Spotify's queue that never gets played.
+ */
+const LAST_CALL_MS = 15_000;
 /** Longest sleep, so skips and new trips are noticed. */
 const MAX_WAIT_MS = 30_000;
 /** Close to arriving: ask Google directly and check more often. */
@@ -376,7 +382,8 @@ export async function step(
   s.firstPending = false;
 
   // No estimate yet (Maps hasn't started): the end is nowhere near.
-  const gapMs = drive.remainingMs === null ? Infinity : drive.remainingMs - endMs;
+  let gapMs = drive.remainingMs === null ? Infinity : drive.remainingMs - endMs;
+  if (endMs <= LAST_CALL_MS) gapMs = Math.max(gapMs, LAST_CALL_MS);
   const song = choose(s, d, gapMs, overlapMs);
   if (!song && early) return justWait(); // the estimate may change by the end
   if (!song) {

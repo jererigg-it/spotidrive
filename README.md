@@ -39,12 +39,12 @@ The logic is in [`routePlan.ts`](Apps/Web/src/app/google/util/routePlan.ts) (rea
 Spotify's API can add a song to the queue but not remove one. If traffic changes, a queue filled at the start of the drive can't be corrected, so the app works like this:
 
 - **It queues one song at a time,** using the newest time estimate for each choice.
-- **It keeps favourites for the end.** Their length is set aside, and shuffled songs fill the time before them. If the drive gets longer, it adds a song before the last favourite; if it gets shorter, it plays as many favourites as fit.
+- **It keeps favourites for the end.** Their length is set aside, and shuffled songs fill the time before them. If the drive gets longer, it adds a song before the last favourite; if it gets shorter, it plays as many favourites as can start in time.
 - **It gets exact near the end.** With about two or three songs left to fill, it compares every combination of up to three songs and queues the first song of the best one.
-- **It avoids finishing early.** It aims for just after you arrive, and up to a minute late is fine.
+- **A song should still be playing when you arrive.** Songs you chose play if they start before then, however late they end. Shuffled songs are picked to end about 30 seconds after. If the estimate runs out before you're there, it adds another song.
 - **It allows for crossfade.** Spotify doesn't tell apps about that setting, so the server learns it by measuring how much the last few songs overlapped.
 
-In 500 simulated 30-minute drives, the music always ended after arriving, usually by 2 to 18 seconds, as long as the time estimate was right. Replaying the timings of a real drive, where the estimate ran long, it ended about a minute late.
+In 500 simulated 30-minute drives, shuffled music always ended after arriving, usually by 20 to 40 seconds, as long as the time estimate was right. Replaying the timings of a real drive, where the estimate ran long, it ended a little over a minute late.
 
 The logic is in [`songPicker.ts`](Apps/Web/src/app/drive/util/songPicker.ts) (which song) and [`djSteps.ts`](Apps/Web/src/app/drive/util/djSteps.ts) (when to queue, wait or pause).
 

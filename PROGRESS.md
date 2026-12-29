@@ -4,12 +4,13 @@ _Last updated 29 Dec 2026 (session 14). For the next Claude Code session._
 
 ## Where things stand (29 Dec 2026)
 - **Fitting songs to a real drive works; stopping on arrival didn't.** On the first drive our last song ended 22 s before Maps registered the arrival, but Spotify then played on and was never paused. Fixed on 29 Dec and tested in simulated drives only (Session 14).
-- **What's running:** the live server is on the spare Windows 11 PC, with the latest `dev-main` code (29 Dec, including the arrival fix). The S23 and the A52s have the app from `35630355`, which is still current. `main` is behind `dev-main`.
+- **What's running:** the live server is on the spare Windows 11 PC, with the latest `dev-main` code (29 Dec, including "Still playing on arrival"). The A52s has the matching app. The S23 still has the one from `35630355`, whose "doesn't fit" labels follow the old rule. `main` is behind `dev-main`.
 - **The app:** one trip screen that shows one step at a time: where to, music, what happens on arrival, then the trip. Settings is a button at the top right. "Add a song" is on the driving screen.
-- **Tests:** 143 server tests, run with `npm run test:google` from `Apps/Web`. They include the app's own rule for which step to show.
+- **Tests:** 153 server tests, run with `npm run test:google` from `Apps/Web`. They include the app's own rule for which step to show.
 
 **Not tried for real yet**
 - The music stopping after arriving, since the fix.
+- The new song choice near the end ("Still playing on arrival", Session 14).
 - A whole drive with the new layout.
 - "Add a song" while music is playing. The search and adding a song work on the S23; the DJ planning around it is only simulated.
 - Favourites, and the "Keep the music going" ending, on a drive.
@@ -326,7 +327,14 @@ Backend + Metro on the PC, A52 on Tailscale over mobile data.
   - **Fix:** after arriving in silence, the DJ keeps checking for two minutes (`MAKE_SURE_MS`). If music plays, it lets that song finish, then pauses. The catch: something the user starts themselves in that time also stops after one song. A new trip in that time ends the old session.
   - **New log lines:** "not playing" (nothing, or paused) and "playing again", to show what Spotify reports on the next drive.
   - **Checked:** in 2,000 random simulated drives, 70% with a false silence around arriving, the old rules left the music playing in 1,070 and the new ones in none.
-  - **Still so:** if our last song ends before arriving, one whole song from the top of the playlist is heard before the pause.
+  - **Still so:** if one of Spotify's own songs is on when you arrive, it plays to its end before the pause. Jerry chose this over cutting it off.
+- **Still playing on arrival (29 Dec, Jerry):** the aim is now that one of our songs is always on when you arrive, and it may end late.
+  - Chosen songs and favourites play if they start at least 5 s before arriving, however late they end. They used to be skipped if they'd end over a minute late. "In order" now follows the playlist all the way. Chosen songs still make way when the last favourite couldn't start in time.
+  - Shuffled songs are picked to end about 30 s after arriving (was 10 s).
+  - If the song on now has 15 s left and we're still not there, another is queued, even if Maps says 0 min (`LAST_CALL_MS`). Later than that was too late, and sooner often left an unplayed song in Spotify's queue. Queueing at 15 s may bring back the glitch heard on 28 Dec: listen for it.
+  - **Favourites in every mode (checked in simulation):** always last and in the order starred. With accurate times one is on at arrival in 99-100% of drives; with wrong times 78% (shuffle), 83% (picked) and 96% (in order). "In order" may skip one song just before them, if it's too long to fit.
+  - The app's preview (`planPreview.ts`) follows the same rule, and has its own tests now. The app has to be rebuilt for it.
+  - **Checked:** 1,500 simulated drives for each way of choosing songs. One of Spotify's own was on at arrival in 34-48% before and none now. The music stops about 1.5-2 min after arriving on average, 5 min at most.
 - **One step at a time (28 Dec, Jerry approved from a mockup):** the app is now one trip screen that shows only the current step: where to, music, what happens on arrival, then the trip. Design: `docs/superpowers/specs/2026-12-28-step-by-step-trip-design.md`. `lib/tripStep.ts` works out the step from the server's answers. The Spotify tab, `MusicStep.tsx` and the bottom tabs are gone: Settings opens from a button at the top right.
 - **"Add a song" (29 Dec, Jerry):** search and queue moved to its own screen, `app/add-song.tsx`, opened while the music is running. The DJ used to queue its own song on top of an added one, which made the music run minutes late and left songs in the queue. `/spotify/api/queue` now tells it (`songAdded` in `dj.ts`), and it queues nothing until the added song is playing. Songs added in Spotify itself still aren't seen.
 - **Checked (29 Dec):** the new screens on an emulator with a pretend server, including losing the server, restarting mid-trip, sharing a place and a walk. Then on the S23 with real Spotify: starting the music, searching and adding a song, with playback paused.

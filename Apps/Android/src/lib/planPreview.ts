@@ -15,8 +15,8 @@ type Choice = {
 };
 export type SongRole = "chosen" | "favourite" | "left out";
 
-/** The DJ allows the music to end up to this long after arriving. */
-const LATE_OK_MS = 60_000;
+/** A song fits if it starts this long before arriving. It may end after. */
+const START_BY_MS = 5_000;
 
 export function planPreview(allSongs: Song[], c: Choice) {
   const overlapMs = c.overlapMs ?? 0;
@@ -27,20 +27,23 @@ export function planPreview(allSongs: Song[], c: Choice) {
   const byUri = new Map(songs.map((s) => [s.uri, s]));
   const starred = new Set(c.favourites);
   const roles = new Map<string, SongRole>();
-  const limit = (c.roomMs ?? Infinity) + LATE_OK_MS;
+  const startBy = (c.roomMs ?? Infinity) - START_BY_MS;
   let leftOut = 0;
 
   // Favourites get their time first, because they play whatever happens.
   let favouriteMs = 0;
+  let lastStartsAfterMs = 0; // the favourites before the last one
   for (const uri of c.favourites) {
     const ms = byUri.get(uri)?.duration_ms ?? 0;
-    const fits = favouriteMs + ms <= limit;
-    if (fits) favouriteMs += ms;
-    else leftOut++;
+    const fits = favouriteMs < startBy;
+    if (fits) {
+      lastStartsAfterMs = favouriteMs;
+      favouriteMs += ms;
+    } else leftOut++;
     roles.set(uri, fits ? "favourite" : "left out");
   }
 
-  // Then the chosen songs, in order, until one doesn't fit.
+  // Then the chosen songs, in order, while the last one still starts in time.
   const from = c.mode === "order" ? songs.findIndex((s) => s.uri === c.start) : -1;
   const wanted =
     c.mode === "pick"
@@ -52,7 +55,8 @@ export function planPreview(allSongs: Song[], c: Choice) {
   let full = false;
   for (const song of wanted) {
     if (starred.has(song.uri)) continue;
-    full ||= favouriteMs + chosenMs + song.duration_ms > limit;
+    const before = chosenMs + (favouriteMs > 0 ? song.duration_ms + lastStartsAfterMs : 0);
+    full ||= before >= startBy;
     if (!full) {
       chosenMs += song.duration_ms;
       roles.set(song.uri, "chosen");
