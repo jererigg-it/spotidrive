@@ -4,12 +4,19 @@
 
 _In development, with no public release yet. SpotiDrive is the project's working title; the app itself currently shows the name "Placeholder" until a final one is chosen._
 
+![Four screens of the app in the Road theme: choosing a place, choosing music, the drive with its songs along the road, and arriving](docs/images/road.png)
+
+_Screenshots from the app, with made-up songs._
+
 ## How it works
 
 1. You pick a destination in the app, or share a place to it from Google Maps.
 2. Google Maps does the navigating, while the server follows how much of the drive is left.
 3. You pick a playlist: shuffle it, play it in order, or choose songs, and star any favourites you want to arrive to. Shortly before each song ends, the server chooses the next one and adds it to your Spotify queue.
-4. Near the end of the drive, it picks songs whose lengths add up to the time left.
+4. Near the end of the trip, it picks songs whose lengths add up to the time left.
+5. When you arrive, the song that's playing finishes and the music stops. You can also choose to keep it going.
+
+On the way, you can add a song, which plays after any that's already queued, or stop the music. The rest of the trip is planned around what you add.
 
 ```mermaid
 flowchart LR
@@ -23,6 +30,23 @@ flowchart LR
 ```
 
 The app is only a remote control. The server keeps the trip and the music going, so on a drive nothing is lost when Android closes the app, and the phone does no work for it while Maps is in front. On other trips, the phone only sends its location.
+
+## Two themes, one trip
+
+The picture on the screen is the trip itself. It shows the song that's playing, the next one, the time still to be filled, and the favourites waiting at the end.
+
+- **Road** paints the songs along the road to your destination.
+- **Tape** writes them on a cassette's card, and the tape winds from one reel to the other as you go.
+
+Both have a night version that can follow the phone's dark mode.
+
+![Four screens of the app in the Tape theme, the last one at night](docs/images/tape.png)
+
+In Road, each way to travel has its own avatar, which moves while music plays:
+
+![A car, a stick man, a cyclist and a bus on the road](docs/images/ways-to-travel.png)
+
+Both themes draw the same list of songs, from [`songStretches.ts`](Apps/Android/src/lib/songStretches.ts). The pictures are drawn in code as SVG, so they fit any screen. Tests check that the text in each theme has enough contrast to read, and that labels never cover the road or each other.
 
 ## Walking, cycling and transit
 
@@ -48,20 +72,6 @@ In 500 simulated 30-minute drives, shuffled music always ended after arriving, u
 
 The logic is in [`songPicker.ts`](Apps/Web/src/app/drive/util/songPicker.ts) (which song) and [`djSteps.ts`](Apps/Web/src/app/drive/util/djSteps.ts) (when to queue, wait or pause).
 
-## Where it stands
-
-| Feature | State |
-|---|---|
-| Follow a drive's remaining time | Tested on a real drive |
-| Follow a walk, bike ride or transit trip | Tested on a phone with simulated locations and real Google routes, not yet on a real trip |
-| Browse playlists, search and queue songs | Tested on a phone |
-| Choose how to use a playlist, and see what fits the drive | Tested on a phone |
-| Choose songs to fit the drive | Tested in simulated drives |
-| Queue songs automatically | Tested with real playback, while parked |
-| Pause on arrival, and end on favourites | Tested in simulated drives |
-| Several users on one server | Tested with made-up users, not yet on phones |
-| Android Auto | Not possible for now: Google's Navigation Connect doesn't support it |
-
 ## More than one user
 
 Each person has their own trips, Spotify login and music, all on one server. There are no passwords: a new user gets an invite code that works once, and the app swaps it for a personal key kept in the phone's secure storage.
@@ -70,7 +80,7 @@ The server stores only hashes of codes and keys, and encrypts the Spotify logins
 
 ## Built with
 
-- **App:** TypeScript, React Native, Expo
+- **App:** TypeScript, React Native, Expo, and SVG for the pictures
 - **Server:** TypeScript, Next.js route handlers, SQLite
 - **APIs:** Google Navigation Connect and Routes, Spotify Web API
 - **Tests:** Node's built-in test runner, with a pretend Spotify, Google and clock to run whole drives in milliseconds
@@ -79,11 +89,14 @@ The server stores only hashes of codes and keys, and encrypts the Spotify logins
 
 | Folder | What's in it |
 |---|---|
-| [`Apps/Android`](Apps/Android) | The phone app |
+| [`Apps/Android/src/app`](Apps/Android/src/app) | The phone app's screens |
+| [`Apps/Android/src/pictures`](Apps/Android/src/pictures) | The road, the cassette and the avatars |
+| [`Apps/Android/src/theme`](Apps/Android/src/theme) | The themes' colours and fonts |
 | [`Apps/Web/src/app/account`](Apps/Web/src/app/account) | Users, invite codes and the database |
 | [`Apps/Web/src/app/google`](Apps/Web/src/app/google) | Creating and following trips |
 | [`Apps/Web/src/app/spotify`](Apps/Web/src/app/spotify) | Spotify login, playlists, search and playback |
 | [`Apps/Web/src/app/drive`](Apps/Web/src/app/drive) | Matching the music to the drive |
+| [`docs`](docs) | Designs, plans and the privacy policy |
 | [`PROGRESS.md`](PROGRESS.md) | Development log |
 
 ## Running it
