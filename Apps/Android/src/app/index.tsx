@@ -204,7 +204,7 @@ export default function TripScreen() {
             <ModePicker value={mode} onPick={setMode} disabled={busy === "start"} />
           </View>
         }
-        picture={(space) => <Picture {...space} scene="setting off" label={destination.trim()} />}
+        picture={(space) => <Picture {...space} scene="setting off" mode={mode} label={destination.trim()} />}
         panel={
           <>
             {messages("panel")}

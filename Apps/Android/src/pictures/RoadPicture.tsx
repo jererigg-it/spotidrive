@@ -2,16 +2,17 @@
 // Drawn on a page 412 wide, then scaled to the phone. The shapes come from
 // docs/design/themes/drawings.mjs.
 import { memo, useMemo } from "react";
-import { Animated, StyleSheet, Text, View } from "react-native";
-import Svg, { Circle, Defs, Ellipse, G, Path, RadialGradient, Stop } from "react-native-svg";
+import { StyleSheet, Text, View } from "react-native";
+import Svg, { Circle, Defs, G, Path, RadialGradient, Stop } from "react-native-svg";
+import type { TravelMode } from "@/lib/api";
 import type { Stretch } from "@/lib/songStretches";
 import { minutes } from "@/lib/minutes";
-import { useLoop } from "@/pictures/motion";
 import { makeRoad, placeLabels, type Curve } from "@/pictures/roadShape";
+import { DOWN, TRAVELLERS, Traveller } from "@/pictures/Traveller";
 import type { RoadPaint } from "@/theme/themes";
 
 const WIDE = 412;
-const MIDDLE = WIDE / 2; // where the road starts and the car sits
+const MIDDLE = WIDE / 2; // where the road starts and the traveller is
 
 type Spot = [x: number, y: number, size: number];
 
@@ -25,6 +26,7 @@ type Scene = {
   /** The drawing's bottom panel starts here. */
   ground: number;
   tower: Spot;
+  /** The car, or whoever is on the road instead. */
   car: Spot;
   trees: Spot[];
   rocks: Spot[];
@@ -85,12 +87,14 @@ export type PictureProps = {
   height: number;
   top: number;
   bottom: number;
+  /** Who is on the road. */
+  mode?: TravelMode;
   songs?: Stretch[];
   /** Music is playing. */
   moving?: boolean;
 };
 
-export function RoadPicture({ paint, scene, width, height, top, bottom, songs = NO_SONGS, moving = false }: PictureProps & { paint: RoadPaint }) {
+export function RoadPicture({ paint, scene, width, height, top, bottom, mode = "drive", songs = NO_SONGS, moving = false }: PictureProps & { paint: RoadPaint }) {
   const s = SCENES[scene];
   const scale = width / WIDE;
   const ground = bottom / scale;
@@ -117,6 +121,7 @@ export function RoadPicture({ paint, scene, width, height, top, bottom, songs = 
   const [towerX, towerY, towerSize] = place(s.tower);
   const land = `translate(0 ${ground - s.ground * squeeze}) scale(1 ${squeeze})`;
 
+  const { up, side } = TRAVELLERS[mode];
   const labels = useMemo(() => {
     const favourites = songs.filter((song) => song.kind === "favourite");
     const wanted = songs.flatMap((song) => {
@@ -128,7 +133,7 @@ export function RoadPicture({ paint, scene, width, height, top, bottom, songs = 
       return [{ key: song.kind, title, line, paper, from: along(song.from), to: along(song.to), width: labelWidth(title, line), height: 53 }];
     });
     const avoid = [
-      { x: carX - 36 * carSize, y: carY - 32 * carSize, width: 72 * carSize, height: 60 * carSize },
+      { x: carX - side * carSize, y: carY - up * carSize, width: 2 * side * carSize, height: (up + DOWN) * carSize },
       { x: towerX - 20 * towerSize, y: towerY - 94 * towerSize, width: 40 * towerSize, height: 98 * towerSize },
     ];
     // The next song matters most, then the one to arrive to.
@@ -136,7 +141,7 @@ export function RoadPicture({ paint, scene, width, height, top, bottom, songs = 
     wanted.sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key));
     const area = { x: 8, y: top / scale + 4, width: WIDE - 16, height: ground - top / scale - 8 };
     return placeLabels(road, wanted, avoid, area);
-  }, [songs, road, along, paint, carX, carY, carSize, towerX, towerY, towerSize, top, scale, ground]);
+  }, [songs, road, along, paint, carX, carY, carSize, up, side, towerX, towerY, towerSize, top, scale, ground]);
 
   const arrived = scene === "arrived";
   return (
@@ -173,7 +178,7 @@ export function RoadPicture({ paint, scene, width, height, top, bottom, songs = 
         {s.trees.map((spot, i) => <Tree key={i} at={place(spot)} />)}
         {s.rocks.map((spot, i) => <Rock key={i} at={place(spot)} />)}
       </Svg>
-      <Car x={carX} y={carY} size={carSize} scale={scale} width={width} moving={moving} />
+      <Traveller mode={mode} x={carX} y={carY} size={carSize} scale={scale} width={width} moving={moving} />
       {labels.map((label) => (
         <View
           key={label.key}
@@ -206,38 +211,6 @@ const NO_SONGS: Stretch[] = [];
 
 /** Roughly how wide the words are. Long names end in "…". */
 const labelWidth = (title: string, line: string) => Math.min(170, Math.max(title.length * 9.2, line.length * 7.4) + 28);
-
-/** The car, on its own layer so it can hum. It spans the screen, so its middle is the road's middle. */
-function Car({ x, y, size, scale, width, moving }: { x: number; y: number; size: number; scale: number; width: number; moving: boolean }) {
-  const hum = useLoop(moving, 500);
-  const up = 34 * size;
-  return (
-    <Animated.View
-      style={{
-        position: "absolute",
-        left: 0,
-        top: 0,
-        transform: [{ translateY: (y - up) * scale }, { translateY: hum.interpolate({ inputRange: [0, 0.5, 1], outputRange: [0, -1.5, 0] }) }],
-      }}
-    >
-      <Svg width={width} height={64 * size * scale} viewBox={`0 0 ${WIDE} ${64 * size}`}>
-        <G transform={`translate(${x} ${up}) scale(${size})`}>
-          <Ellipse cx={0} cy={20} rx={36} ry={7} fill="#1D0B20" opacity={0.45} />
-          <Path d="M-29 13h12v9h-12zM17 13h12v9H17z" fill="#1D0B20" />
-          <Path d="M-20-25h40l8 20H-28z" fill="#0E6F78" />
-          <Path d="M-16.5-21h33l5.5 14H-22z" fill="#BFEDEA" />
-          <Path d="M2-21h14.5l5.5 14H-4z" fill="#8CD3D2" />
-          <Path d="M-20-25h40l-3-5h-34z" fill="#3CC4C0" />
-          <Path d="M-31-6h62l2 9v13h-66V3z" fill="#1FA6A6" />
-          <Path d="M0-6h31l2 9v13H0z" fill="#17898C" />
-          <Path d="M-32-1h12v7h-12zM20-1h12v7H20z" fill="#FF3B2F" />
-          <Path d="M-9 4H9v6H-9z" fill="#FFF3E8" />
-          <Path d="M-33 11h66v5h-66z" fill="#0E5C64" />
-        </G>
-      </Svg>
-    </Animated.View>
-  );
-}
 
 const Hills = memo(function Hills({ at: o, paint }: { at: number; paint: RoadPaint }) {
   return (
