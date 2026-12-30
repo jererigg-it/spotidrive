@@ -7,6 +7,8 @@ import { APP_NAME } from "@/lib/appName";
 
 /** The published copy of docs/privacy-policy.md. */
 export const PRIVACY_URL = "https://gist.github.com/M3LTY0/7b5df9500b9622496a18a6270af87ac7";
+/** The contact address in the policy. */
+export const CONTACT_EMAIL = "jererigg@gmail.com";
 
 const TERMS = [
   `${APP_NAME} is a free, personal project in testing. It may change, stop working or be withdrawn at any time.`,

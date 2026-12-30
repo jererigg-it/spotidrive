@@ -1,8 +1,8 @@
-# SpotiDrive
+# Placeholder
 
-**Music that ends when your trip does.** SpotiDrive is an Android app that follows your drive, walk, bike ride or bus journey and queues songs from a Spotify playlist, so the last one finishes about when you arrive.
+**Music that ends when your trip does.** Placeholder is an Android app that follows your drive, walk, bike ride or bus journey and queues songs from a Spotify playlist, so the last one finishes about when you arrive.
 
-_In development, with no public release yet. SpotiDrive is the project's working title; the app itself currently shows the name "Placeholder" until a final one is chosen._
+_In development, with no public release yet. "Placeholder" is a temporary name until a final one is chosen. The project was called SpotiDrive before, and the repository and parts of the code still use that name._
 
 ![Four screens of the app in the Road theme: choosing a place, choosing music, the drive with its songs along the road, and arriving](docs/images/road.png)
 
@@ -122,8 +122,8 @@ tailscale funnel --bg 3000
 
 ## About the project
 
-I'm Jerry, a software development student at SAIT. SpotiDrive is how I'm learning TypeScript, React and Next.js, coming from Java.
+I'm Jerry, a software development student at SAIT. Placeholder is how I'm learning TypeScript, React and Next.js, coming from Java.
 
 I came up with the idea, make the product decisions, test it on real drives, and wrote much of the Spotify side. I build it with Claude, an AI coding assistant, which writes a lot of the code and explains it as we go.
 
-SpotiDrive isn't affiliated with or endorsed by Spotify or Google.
+Placeholder isn't affiliated with or endorsed by Spotify or Google.

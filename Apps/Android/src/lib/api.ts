@@ -94,6 +94,13 @@ export const account = {
     }),
   me: (base: string) => request<{ name: string; spotify: boolean }>(base, "/account/api/me"),
   signOut: (base: string) => request(base, "/account/api/me", { method: "DELETE" }),
+  /** The server knows who's writing from the phone's key. */
+  sendFeedback: (base: string, feedback: { message: string; appVersion?: string; phone?: string }) =>
+    request(base, "/account/api/feedback", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(feedback),
+    }),
 };
 
 // ---- Trips ----------------------------------------------------------------

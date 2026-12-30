@@ -1,8 +1,9 @@
 // Settings: how the app looks, who this phone is signed in as, their Spotify
-// connection, and the server's address.
+// connection, the server's address, and a box to send feedback.
+import Constants from "expo-constants";
 import { useState, type ReactNode } from "react";
-import { Linking, Pressable, Text, View } from "react-native";
-import { PRIVACY_URL } from "@/components/Agreement";
+import { Keyboard, Linking, Platform, Pressable, Text, View } from "react-native";
+import { CONTACT_EMAIL, PRIVACY_URL } from "@/components/Agreement";
 import { Line, SheetScreen } from "@/components/Layout";
 import { Button, Field, Note, Title, useStyles } from "@/components/ui";
 import { SPOTIFY_MANAGE_APPS_URL, account, errorText, spotify } from "@/lib/api";
@@ -14,7 +15,7 @@ import { ThemeCard } from "@/pictures/ThemeCard";
 import { useTheme, useThemeChoice } from "@/theme/theme";
 import type { ThemeName } from "@/theme/themes";
 
-type Part = "spotify" | "server" | "account";
+type Part = "spotify" | "server" | "account" | "feedback";
 
 export default function SettingsScreen() {
   const { name, baseUrl, setBaseUrl, signOut, spotifyConnected, setSpotifyConnected } = useSettings();
@@ -106,6 +107,9 @@ export default function SettingsScreen() {
       )}
       <Line />
 
+      <Feedback open={open === "feedback"} onToggle={toggle("feedback")} />
+      <Line />
+
       <SettingRow title="Privacy policy">
         <SmallButton title="Read" onPress={() => void Linking.openURL(PRIVACY_URL)} />
       </SettingRow>
@@ -115,6 +119,76 @@ export default function SettingsScreen() {
         {builtPackage() !== ANDROID_PACKAGE && ` (expected ${ANDROID_PACKAGE})`}
       </Note>
     </SheetScreen>
+  );
+}
+
+/** The longest message the server takes (feedback.ts). */
+const MAX_MESSAGE = 2000;
+
+/** Like "samsung SM-S911B". */
+function phoneModel() {
+  return Platform.OS === "android" ? `${Platform.constants.Brand} ${Platform.constants.Model}` : Platform.OS;
+}
+
+/** Always on the screen, so what's typed is still there after closing the row. */
+function Feedback({ open, onToggle }: { open: boolean; onToggle: () => void }) {
+  const styles = useStyles();
+  const { baseUrl } = useSettings();
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  function type(text: string) {
+    setMessage(text);
+    setSent(false);
+  }
+
+  async function send() {
+    Keyboard.dismiss();
+    setBusy(true);
+    setProblem(null);
+    const res = await account.sendFeedback(baseUrl, {
+      message,
+      appVersion: Constants.expoConfig?.version,
+      phone: phoneModel(),
+    });
+    if (res.ok) setMessage("");
+    // errorText's advice for status 0 is about Tailscale, which testers don't have.
+    else setProblem(res.status === 0 ? "The server can't be reached." : errorText(res));
+    setSent(res.ok);
+    setBusy(false);
+  }
+
+  return (
+    <>
+      <SettingRow title="Feedback" detail="Problems and ideas">
+        <SmallButton title="Write" open={open} onPress={onToggle} />
+      </SettingRow>
+      {open && (
+        <>
+          <Field
+            label="What happened, or what would you change?"
+            value={message}
+            onChangeText={type}
+            editable={!busy}
+            multiline
+            maxLength={MAX_MESSAGE}
+            autoCapitalize="sentences"
+            autoCorrect
+            style={[styles.input, { minHeight: 130, paddingVertical: 14, textAlignVertical: "top" }]}
+          />
+          <Note>Sent with your name, the time, your app version and your phone model.</Note>
+          <Button title="Send feedback" onPress={send} busy={busy} disabled={!message.trim()} />
+          {sent && <Note>Thanks, sent.</Note>}
+          {problem && (
+            <Text style={styles.note} selectable>
+              Not sent. {problem} Your message is still here: try again later, or email it to {CONTACT_EMAIL}.
+            </Text>
+          )}
+        </>
+      )}
+    </>
   );
 }
 

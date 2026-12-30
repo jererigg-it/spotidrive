@@ -1,6 +1,6 @@
 # Placeholder Privacy Policy
 
-_Effective: 28 December 2026_
+_Effective: 29 December 2026_
 
 Placeholder is a personal, non-commercial Android app. It follows your trip and picks Spotify songs so the music ends about when you arrive. It is in a small, invitation-only test.
 
@@ -21,6 +21,7 @@ Contact: **jererigg@gmail.com**
 - **Your destination:** the address, place or coordinates you enter or share when starting a trip.
 - **How you're travelling:** driving, walking, cycling or transit.
 - **Your music choices for a trip:** the playlist, songs and favourites you pick, and how you want the music to end.
+- **Your feedback:** anything you write in the app's Feedback box. It's sent with the time, the app version and your phone model.
 
 ### Your location: walking, cycling and transit trips only
 From when you start one of these trips until you arrive or end it, the app sends your phone's precise location to the server a few times a minute. **This continues while the app is in the background or the screen is off.** Android shows a notification the whole time.
@@ -50,6 +51,7 @@ The app never sees your Spotify password. The access Spotify grants is stored en
 ### Records the server keeps
 - **Trips:** the destination, how you travelled, when it started and how it ended. Driving trips also include the Google Maps updates listed above.
 - **Music timing logs:** when songs were queued and ended, how many there were, and when you arrived. They contain no song names and no locations.
+- **Feedback:** what you sent, stored with your name and the details listed above.
 - **Your sign-in:** a scrambled (hashed) copy of your phone's key, which can't be used to sign in.
 
 ## Cookies
@@ -62,6 +64,7 @@ Only to:
 - work out how much of your trip is left
 - choose, queue and pause music to fit it
 - check afterwards how well the timing worked, and fix problems
+- read your feedback, reply to you about it, and improve the app
 
 It isn't used for advertising, profiling or anything else.
 

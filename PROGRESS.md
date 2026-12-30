@@ -1,15 +1,17 @@
 # Spotidrive: Google Navigation Connect progress / handoff
 
-_Last updated 29 Dec 2026 (session 15). For the next Claude Code session._
+_Last updated 29 Dec 2026 (session 16). For the next Claude Code session._
 
 ## Where things stand (29 Dec 2026)
 - **Fitting songs to a real drive works; stopping on arrival didn't.** On the first drive our last song ended 22 s before Maps registered the arrival, but Spotify then played on and was never paused. Fixed on 29 Dec and tested in simulated drives only (Session 14).
-- **What's running:** the live server is on the spare Windows 11 PC, with the same code as `dev-serious` (29 Dec). `dev-main` was merged into `main` on 29 Dec and deleted; **new work goes on `dev-serious`**.
+- **What's running:** the live server is on the spare Windows 11 PC, with the same code as `dev-serious` had before Session 16 (29 Dec). `dev-main` was merged into `main` on 29 Dec and deleted; **new work goes on `dev-serious`**.
 - **The app:** one trip screen that shows one step at a time: where to, music, what happens on arrival, then the trip. Settings is a button at the top right. "Add a song" is on the driving screen.
 - **Themes: Road and Tape are live** on the server and the S23 (Session 15), and merged into `main` on 29 Dec (pull requests 9 and 10). **The A52s still has the old app**, which should keep working with the new server but hasn't been tried.
-- **Tests:** 182, run with `npm run test:google` from `Apps/Web`. They include the app's own rule for which step to show.
+- **Feedback box in Settings: built, but not on the server or the phones yet** (Session 16).
+- **Tests:** 188, run with `npm run test:google` from `Apps/Web`. They include the app's own rule for which step to show.
 
 **Not tried for real yet**
+- The Feedback box on a phone: how it looks in both themes, and whether the keyboard covers it.
 - The music stopping after arriving, since the fix.
 - The new song choice near the end ("Still playing on arrival", Session 14).
 - A whole drive with the new layout or the themes.
@@ -378,6 +380,19 @@ All five stages of `docs/superpowers/specs/2026-12-29-themes-design.md` are buil
 **Checked on the S23** with a separate test copy and a pretend server, since removed: the main screens in both themes, day and night; a 360-wide screen; text at 1.5 times; long names; no connection; restarting mid-trip; changing theme mid-trip. The A52s wasn't used.
 
 **Watch out:** `expo prebuild` empties `android/`, including the last built app in `android/app/build/outputs/`. Copy that out first.
+
+## Session 16 (29 Dec): feedback from testers
+Design and build steps: `docs/superpowers/specs/2026-12-29-feedback-design.md`.
+
+- **What it is (Jerry chose the server over email):** a Feedback row in Settings with one box. It sends the message, the app version and the phone model to `POST /account/api/feedback`. The server adds the time and works out who it is from the phone's key.
+- **Reading it:** on the server, in `Apps/Web`: `npm run users -- feedback`, or `npm run users -- feedback Sam` for one person. Newest first. `remove` deletes that person's feedback too.
+- **If it can't be sent,** the text stays in the box and the app shows the policy's contact address.
+- **App version:** it comes from `version` in `app.json`, which is still 1.0.0. Raise it with each app given to testers, or every message will say 1.0.0.
+- **Privacy policy:** updated in the repo and published in the gist (29 Dec). **Anyone who has already joined has to be told before the box goes live.**
+- **To go live:** update the server first (it adds the new table by itself), then the phones. An app without a matching server says "HTTP 404" when sending.
+- **Checked:** 188 tests, and real requests to a throwaway copy of the server: a good message, a blank one, one too long, broken data and no key.
+- **README** now calls the app Placeholder.
+- **New files:** `Apps/Web/src/app/account/util/feedback.ts`, `Apps/Web/src/app/account/api/feedback/route.ts`, `Apps/Web/test/feedback.test.mjs` and the design.
 
 ## Decisions (confirmed by Jerry, 23 Nov)
 - **The repo is public (28 Dec):** Jerry wants it for his portfolio. Never put real addresses, destinations or trip details in notes, tests or commits. Two addresses were scrubbed from the `dev-main` history before merging, so its commit ids from 26 Nov onwards changed.
