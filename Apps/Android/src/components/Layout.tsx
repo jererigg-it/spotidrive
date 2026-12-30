@@ -3,7 +3,7 @@
 // that slides up over a screen. All of them scroll if the text doesn't fit.
 import { router } from "expo-router";
 import { useState, type ReactNode } from "react";
-import { Modal, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type LayoutChangeEvent } from "react-native";
+import { KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type LayoutChangeEvent } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Heading, SquareButton, Title, UnderHeading } from "@/components/ui";
 import { themedStyles, useTheme } from "@/theme/theme";
@@ -103,14 +103,16 @@ export function SheetScreen({ children, band, ...top }: TopProps & { children: R
   const styles = useLayoutStyles();
   const insets = useSafeAreaInsets();
   return (
-    <View style={styles.screen}>
+    // Android draws the app behind the keyboard, so this makes room for it:
+    // the box being typed in stays in view, and the rest can be scrolled to.
+    <KeyboardAvoidingView behavior="padding" style={styles.screen}>
       <ScrollView contentContainerStyle={{ flexGrow: 1 }} keyboardShouldPersistTaps="handled" overScrollMode="never">
         <ScreenTop {...top} />
         {band}
         <View style={[styles.sheet, { flexGrow: 1, paddingBottom: Math.max(24, insets.bottom + 12) }]}>{children}</View>
       </ScrollView>
       <ClockCover />
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 
