@@ -42,6 +42,14 @@ const TABLES = `
     record     TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS trips_by_user ON trips (user_id, created_at);
+  CREATE TABLE IF NOT EXISTS feedback (
+    id          INTEGER PRIMARY KEY,
+    user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    sent_at     INTEGER NOT NULL,
+    message     TEXT NOT NULL,
+    app_version TEXT NOT NULL,
+    phone       TEXT NOT NULL
+  );
 `;
 
 /** Where everything is stored. DATA_DIR is for tests and hosting. */

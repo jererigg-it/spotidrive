@@ -4,9 +4,12 @@
 //   npm run users -- invite Sam          another code, for a new or second phone
 //   npm run users -- sign-out Sam        locks out all of Sam's phones
 //   npm run users -- remove Sam --yes    deletes Sam and everything they own
+//   npm run users -- feedback            what testers sent from Settings, newest first
+//   npm run users -- feedback Sam        only Sam's
 import "./ts-paths.mjs";
 
 const accounts = await import("../src/app/account/util/accounts.ts");
+const { listFeedback } = await import("../src/app/account/util/feedback.ts");
 
 const [command, ...rest] = process.argv.slice(2);
 const yes = rest.includes("--yes");
@@ -23,6 +26,10 @@ function printInvite(user) {
   console.log(`Invite code for ${user.name}: ${accounts.createInvite(user.id)}`);
   console.log("It works once, within 48 hours. It can't be shown again.");
 }
+
+// Control characters could change what the terminal shows, so only line breaks stay.
+const plain = (text) => text.replace(/\r\n?/g, "\n").replace(/[^\P{Cc}\n]/gu, "");
+const when = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short" });
 
 const commands = {
   list() {
@@ -42,10 +49,18 @@ const commands = {
   remove() {
     const user = existing();
     if (!yes) {
-      throw new Error(`This deletes ${user.name}, their trips, Spotify login and drive logs for good. Add --yes to do it.`);
+      throw new Error(`This deletes ${user.name}, their trips, Spotify login, feedback and drive logs for good. Add --yes to do it.`);
     }
     accounts.removeUser(user.id);
     console.log(`${user.name} and all their data are deleted.`);
+  },
+  feedback() {
+    const sent = listFeedback(name ? existing().id : undefined);
+    if (sent.length === 0) console.log("No feedback yet.");
+    for (const f of sent) {
+      console.log(`${f.name}, ${when.format(f.sentAt)} (app ${plain(f.appVersion)}, ${plain(f.phone)})`);
+      console.log(plain(f.message).replace(/^/gm, "  ") + "\n");
+    }
   },
 };
 
