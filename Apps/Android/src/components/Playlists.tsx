@@ -49,6 +49,7 @@ export function Playlists({ trip, onPicked, messages, children }: Props) {
       lines={room.value === null ? 2 : 1}
       line={line && <WhereAndWhen parts={line} />}
       band={<Band width={width} />}
+      settings
     >
       {messages}
       <Title>Pick a playlist</Title>

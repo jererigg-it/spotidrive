@@ -4,14 +4,14 @@ _Last updated 29 Dec 2026 (session 16). For the next Claude Code session._
 
 ## Where things stand (29 Dec 2026)
 - **Fitting songs to a real drive works; stopping on arrival didn't.** On the first drive our last song ended 22 s before Maps registered the arrival, but Spotify then played on and was never paused. Fixed on 29 Dec and tested in simulated drives only (Session 14).
-- **What's running:** the live server is on the spare Windows 11 PC, with the same code as `dev-serious` had before Session 16 (29 Dec). `dev-main` was merged into `main` on 29 Dec and deleted; **new work goes on `dev-serious`**.
+- **What's running:** the live server is on the spare Windows 11 PC, with the same server code as `dev-serious` (29 Dec). `dev-main` was merged into `main` on 29 Dec and deleted; **new work goes on `dev-serious`**.
 - **The app:** one trip screen that shows one step at a time: where to, music, what happens on arrival, then the trip. Settings is a button at the top right. "Add a song" is on the driving screen.
 - **Themes: Road and Tape are live** on the server and the S23 (Session 15), and merged into `main` on 29 Dec (pull requests 9 and 10). **The A52s still has the old app**, which should keep working with the new server but hasn't been tried.
-- **Feedback box in Settings: built, but not on the server or the phones yet** (Session 16).
+- **Feedback box in Settings: live** on the server and the S23 (Session 16). Sending from a real phone is the one step not tried.
 - **Tests:** 188, run with `npm run test:google` from `Apps/Web`. They include the app's own rule for which step to show.
 
 **Not tried for real yet**
-- The Feedback box on a phone: how it looks in both themes, and whether the keyboard covers it.
+- Sending feedback from a phone. Everything up to the Send button is checked on the S23.
 - The music stopping after arriving, since the fix.
 - The new song choice near the end ("Still playing on arrival", Session 14).
 - A whole drive with the new layout or the themes.
@@ -389,8 +389,10 @@ Design and build steps: `docs/superpowers/specs/2026-12-29-feedback-design.md`.
 - **If it can't be sent,** the text stays in the box and the app shows the policy's contact address.
 - **App version:** it comes from `version` in `app.json`, which is still 1.0.0. Raise it with each app given to testers, or every message will say 1.0.0.
 - **Privacy policy:** updated in the repo and published in the gist (29 Dec). **Anyone who has already joined has to be told before the box goes live.**
-- **To go live:** update the server first (it adds the new table by itself), then the phones. An app without a matching server says "HTTP 404" when sending.
+- **Live since 29 Dec** on the server and the S23. The A52s still has the old app, which has no Feedback row.
+- **The keyboard covered the box (fixed in `Layout.tsx`):** Android draws the app behind the keyboard, so the page never made room and Send could not be reached. `SheetScreen` now does, on every screen that uses it. Checked in Settings on the S23, but not on the others (Add a song, joining). `PictureScreen`, which the trip screen uses, was not changed.
 - **Checked:** 188 tests, and real requests to a throwaway copy of the server: a good message, a blank one, one too long, broken data and no key.
+- **Settings button (Jerry):** added to "Pick a playlist" and "Over to Maps", which had none, so a tester stuck there could not reach Feedback. Built, but not yet installed or seen on a phone: the S23 has the build from just before.
 - **README** now calls the app Placeholder.
 - **New files:** `Apps/Web/src/app/account/util/feedback.ts`, `Apps/Web/src/app/account/api/feedback/route.ts`, `Apps/Web/test/feedback.test.mjs` and the design.
 

@@ -234,7 +234,12 @@ export default function TripScreen() {
         key="maps"
         heading={
           <View style={{ gap: 6 }}>
-            <Heading size={50}>Over to Maps</Heading>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
+              <View style={{ flex: 1 }}>
+                <Heading size={50}>Over to Maps</Heading>
+              </View>
+              <SquareButton icon="settings" label="Settings" onPress={openSettings} />
+            </View>
             <UnderHeading size={18}>Start navigation there, then come back.</UnderHeading>
           </View>
         }
