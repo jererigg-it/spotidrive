@@ -302,7 +302,7 @@ export const drive = {
 /** The backend's own message for a failed call, or the best we can say. */
 export function errorText(res: ApiResult): string {
   if (res.status === 0) {
-    return "Can't reach the server. Check the address, and that Tailscale and the server are on.";
+    return "Can't reach the server. Check your internet connection and try again. If that doesn't help, the server may be down for a while.";
   }
   const body = res.body as { error?: string } | string | null;
   if (body && typeof body === "object" && body.error) return body.error;

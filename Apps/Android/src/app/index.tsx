@@ -213,13 +213,12 @@ export default function TripScreen() {
             )}
             <Button title="Start in Maps" onPress={start} busy={busy === "start"} disabled={!destination.trim()} height={72} />
             {detour === "where" && <Button title="Back to your trip" onPress={() => setDetour(null)} kind="second" height={56} />}
-            {mode === "drive" ? (
+            {mode === "drive" && (
               <Note on="panel">
                 Let Maps share your trip when it asks. You can also share a place here straight from Google Maps.
               </Note>
-            ) : (
-              <ModeNotes mode={mode} on="panel" />
             )}
+            <ModeNotes mode={mode} on="panel" />
             {detour === null && music?.result && <Note on="panel">Last trip: {music.result}.</Note>}
           </>
         }

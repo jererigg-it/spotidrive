@@ -78,6 +78,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     async join(url, code) {
       const baseUrl = tidyUrl(url);
       const res = await account.join(baseUrl, code);
+      if (res.status === 0) return `Can't reach the server at ${baseUrl}. Check the address and your internet connection.`;
       if (!res.ok || !res.body || typeof res.body !== "object") return errorText(res);
       await change({ baseUrl, ...res.body });
       return null;

@@ -154,7 +154,7 @@ function Feedback({ open, onToggle }: { open: boolean; onToggle: () => void }) {
       phone: phoneModel(),
     });
     if (res.ok) setMessage("");
-    // errorText's advice for status 0 is about Tailscale, which testers don't have.
+    // The advice below already says to try again later.
     else setProblem(res.status === 0 ? "The server can't be reached." : errorText(res));
     setSent(res.ok);
     setBusy(false);

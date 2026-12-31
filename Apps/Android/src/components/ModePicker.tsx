@@ -62,6 +62,14 @@ export function ModePicker({ value, onPick, disabled }: Props) {
 export function ModeNotes({ mode, on }: { mode: TravelMode | null; on: "sheet" | "panel" }) {
   return (
     <>
+      {(mode === null || mode === "drive") && (
+        // Google Maps doesn't share the trip while Android Auto is connected (seen on 19 Dec).
+        <Note on={on}>
+          {mode === null && "Drive: "}
+          {mode === null ? "disconnect" : "Disconnect"} Android Auto before you start. With it on, {APP_NAME}{" "}
+          can&apos;t see your trip or fit the music to it.
+        </Note>
+      )}
       {mode !== "drive" && (
         <Note on={on}>
           {mode === null && "Walk, Cycle and Transit: "}
