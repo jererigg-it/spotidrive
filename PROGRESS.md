@@ -1,6 +1,6 @@
 # Spotidrive: Google Navigation Connect progress / handoff
 
-_Last updated 29 Dec 2026 (session 16). For the next Claude Code session._
+_Last updated 31 Dec 2026 (session 17). For the next Claude Code session._
 
 ## Where things stand (29 Dec 2026)
 - **Fitting songs to a real drive works; stopping on arrival didn't.** On the first drive our last song ended 22 s before Maps registered the arrival, but Spotify then played on and was never paused. Fixed on 29 Dec and tested in simulated drives only (Session 14).
@@ -25,7 +25,6 @@ _Last updated 29 Dec 2026 (session 16). For the next Claude Code session._
 - If Maps is already navigating, it ignores a new trip. The app says so in a note, but can't detect it.
 - If Android closes the app before navigation starts, the link to Maps is lost and the place has to be entered again.
 - Songs queued from Spotify itself aren't noticed by the DJ.
-- The "can't reach the server" message mentions Tailscale, which testers won't have.
 
 **Next:** Jerry wants more polish before inviting beta testers. Session 12 has the list for testers. `NEXT_SESSION.md` is from 4 Dec and out of date.
 
@@ -395,6 +394,18 @@ Design and build steps: `docs/superpowers/specs/2026-12-29-feedback-design.md`.
 - **Settings button (Jerry):** added to "Pick a playlist" and "Over to Maps", which had none, so a tester stuck there could not reach Feedback. Built, but not yet installed or seen on a phone: the S23 has the build from just before.
 - **README** now calls the app Placeholder.
 - **New files:** `Apps/Web/src/app/account/util/feedback.ts`, `Apps/Web/src/app/account/api/feedback/route.ts`, `Apps/Web/test/feedback.test.mjs` and the design.
+
+## Session 17 (31 Dec): last fixes before testers
+Done from the claude.ai project, not Claude Code.
+
+- **"Can't reach the server"** no longer mentions Tailscale (`errorText()` in `api.ts`). The join screen also shows the address it tried (`join` in `settings.tsx`).
+- **Android Auto warning** (`ModeNotes` in `ModePicker.tsx`): shown under Drive on the first screen, and when sharing a place.
+- **Release app rebuilt with the server's public address.** The 29 Dec build suggested the PC's private Tailscale address on the join screen, over plain `http`, which testers can't reach.
+- **For every build given to testers,** set the address for that build only; it wins over `.env.local`:
+  - `$env:EXPO_PUBLIC_API_URL = "https://<the server's public address>"`
+  - then, in `android/`: `./gradlew.bat :app:assembleRelease -PreactNativeArchitectures=arm64-v8a`
+- **Checked:** 188 tests, `tsc`, the address and new messages inside the built app, its signing key, and that the server answers from the public internet and refuses requests without a key. **Not yet installed or seen on a phone.**
+- **Still to do before inviting testers:** a real drive with this build, to see the music stop after arriving.
 
 ## Decisions (confirmed by Jerry, 23 Nov)
 - **The repo is public (28 Dec):** Jerry wants it for his portfolio. Never put real addresses, destinations or trip details in notes, tests or commits. Two addresses were scrubbed from the `dev-main` history before merging, so its commit ids from 26 Nov onwards changed.
